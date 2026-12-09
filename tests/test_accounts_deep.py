@@ -238,7 +238,7 @@ handle("api.instagram.com/oauth/access_token", instagram_token)
 handle("graph.instagram.com/access_token", lambda m, u, k: Reply(200, {"access_token": IG_TOKEN}))
 handle(
     "graph.instagram.com/refresh_access_token",
-    lambda m, u, k: (Reply(403, {"error": "expired"}) if state["ig_refresh_fail"] else Reply(200, {"access_token": "ig-refreshed-token"})),
+    lambda m, u, k: Reply(403, {"error": "expired"}) if state["ig_refresh_fail"] else Reply(200, {"access_token": "ig-refreshed-token"}),
 )
 handle("graph.instagram.com/me", instagram_me)
 handle("rupload.facebook.com", lambda m, u, k: Reply(200, {}))
@@ -249,7 +249,7 @@ handle("/oauth/token/", tiktok_token)
 handle("/creator_info/query/", tiktok_creator)
 handle("/video/init/", tiktok_init)
 handle("/status/fetch/", tiktok_status)
-handle("upload.example/tiktok", lambda m, u, k: (Reply(500, {"error": "broken"}) if state["tt_upload_fail"] else Reply(206, {})))
+handle("upload.example/tiktok", lambda m, u, k: Reply(500, {"error": "broken"}) if state["tt_upload_fail"] else Reply(206, {}))
 
 
 def fake_http(method, url, **kw):

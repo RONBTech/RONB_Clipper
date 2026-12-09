@@ -286,10 +286,8 @@ disconnected = extra_post(account="no-such-account")
 posting._post(disconnected)
 check("a disconnected account fails at once", (disconnected["status"], "disconnected" in disconnected["error"]), ("failed", True))
 real_get = accounts.get
-accounts.get = (
-    lambda aid: {"id": "other_acc", "platform": "myspace", "name": "Old account", "added": time.time()}
-    if aid == "other_acc"
-    else real_get(aid)
+accounts.get = lambda aid: (
+    {"id": "other_acc", "platform": "myspace", "name": "Old account", "added": time.time()} if aid == "other_acc" else real_get(aid)
 )
 unsupported = extra_post(account="other_acc", tries=2)
 posting._post(unsupported)

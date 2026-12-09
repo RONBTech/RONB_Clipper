@@ -5,6 +5,7 @@ Everything under /api, /media and /oauth needs the local owner context.
 The routes live in small files by subject; this file puts the app together and guards every request.
 """
 
+import hmac
 import ipaddress
 import os
 import threading
@@ -235,6 +236,16 @@ class Gate:
             # settings), so another website cannot reach it through a made-up name pointing at this machine.
             if not _own_address(req.headers.get("host", "")):
                 return await deny(403, "Open RONB Clips by its own address.")
+            if config.DESKTOP_TOKEN and not (
+                path.startswith(("/healthz", "/livez", "/readyz")) or (path.startswith("/oauth/") and path.endswith("/callback"))
+            ):
+                # inside the desktop app: other programs and websites on this computer cannot use the server. The
+                # sign-in return from YouTube, Instagram or TikTok comes through the ordinary browser, so it is let in
+                # (it is checked by its own one-time state).
+                if not hmac.compare_digest(req.cookies.get("ronb_desktop", ""), config.DESKTOP_TOKEN):
+                    return await deny(
+                        403, "This page opens inside the RONB Clips desktop app. If you just connected an account, go back to the app."
+                    )
             user = auth._local or await run_in_threadpool(auth.local_user)
             if not user and not is_open:
                 return await deny(401, "Please open RONB Clips locally.")

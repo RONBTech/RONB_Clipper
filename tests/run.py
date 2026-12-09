@@ -127,6 +127,7 @@ def main() -> int:
             ("queue under load", ["tests/test_load_queue.py", str(ROOT)]),
             ("security headers and request ids", ["tests/test_security.py"]),
             ("rate limits, unsafe urls and caching", ["tests/test_abuse.py"]),
+            ("desktop app guard", ["tests/test_desktop.py"]),
             ("oauth state, secrets and signed links", ["tests/test_connect.py"]),
             ("chunked and direct uploads", ["tests/test_uploads.py"]),
             ("clip and video deletion", ["tests/test_delete.py"]),

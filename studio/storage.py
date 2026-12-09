@@ -112,6 +112,8 @@ _PICK = (
 
 def pick_folder() -> str:
     """The computer's own "choose a folder" window. Returns the folder, or "" if it was closed or cannot be shown."""
+    if getattr(sys, "frozen", False):  # inside the packaged desktop app there is no separate Python to show the window
+        return ""
     try:
         r = subprocess.run(
             [sys.executable, "-c", _PICK],

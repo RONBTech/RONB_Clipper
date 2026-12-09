@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from . import config, db, health
-from .models import HealthDetailView, HealthView, OkView
+from .models import HealthDetailView, HealthView, OkView, SetupView
 
 router = APIRouter()
 WEB = config.ROOT / "web"
@@ -73,6 +73,14 @@ def readyz():
         return {"ok": True, "status": "ready"}
     detail = "Shutting down" if health.shutting_down() else "Database is not ready"
     return JSONResponse({"detail": detail, "ok": False, "status": "degraded", "database": probe["backend"], "error": probe["error"]}, 503)
+
+
+@router.get("/api/setup", response_model=SetupView)
+def setup_progress():
+    """What the desktop app shows on its first start while the speech model downloads."""
+    from . import fetch_model
+
+    return {"ready": fetch_model.ready(), **fetch_model.state}
 
 
 @router.get("/health/detail", response_model=HealthDetailView, response_model_exclude_unset=True)

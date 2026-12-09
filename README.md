@@ -119,6 +119,7 @@ Everything is set through environment variables, normally in a `.env` file next 
 |---|---|
 | `studio/` | The server: FastAPI, the clip pipeline, live recording and connected accounts |
 | `studio/ai.py` | The only file that talks to an AI service. Add a provider here |
+| `desktop/` | The Windows and Mac app (Electron plus the packed server). See `docs/desktop.md` |
 | `web/` | The app and public policy pages (the built React app; its source is in `frontend/`) |
 | `tests/` | Tests that run against a throwaway copy of the app |
 | `deploy/`, `Dockerfile`, `docker-compose.yml` | One-server deployment with PostgreSQL and automatic HTTPS |

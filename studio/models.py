@@ -505,6 +505,15 @@ class OkView(BaseModel):
     ok: bool = True
 
 
+class SetupView(BaseModel):
+    """First-start setup: is the speech model on this computer, and how far is its download."""
+
+    ready: bool = False
+    doing: bool = False
+    percent: int = 0
+    error: str = ""
+
+
 class HealthView(BaseModel):
     ok: bool = True
     status: str = ""

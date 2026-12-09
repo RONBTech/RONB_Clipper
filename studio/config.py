@@ -174,6 +174,8 @@ def user_dir(uid: str) -> Path:
 # ---------------------------------------------------------------- the site
 HOST = env("RONBCLIPS_HOST", "127.0.0.1")
 PORT = int(env("RONBCLIPS_PORT") or "8765")
+# Set by the desktop app: only its own window, which holds this secret, may use the server.
+DESKTOP_TOKEN = env("RONBCLIPS_DESKTOP_TOKEN")
 PUBLIC_URL = (env("RONBCLIPS_PUBLIC_URL") or f"http://127.0.0.1:{PORT}").rstrip("/")  # e.g. https://ronbclips.com
 HTTPS = PUBLIC_URL.startswith("https://")
 # A reverse proxy can tell us the visitor's address in a header. Only trust that header when RONBCLIPS_TRUST_PROXY
