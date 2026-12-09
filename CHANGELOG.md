@@ -1,6 +1,12 @@
 # Changelog
 
-Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.2`.
+Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.3`.
+
+## 0.1.3 - 2026-12-10 (preview)
+
+### Added
+
+- A free desktop app for Windows and Mac (`desktop/`, see `docs/desktop.md`). It runs RONB Clips in a window of its own, packs ffmpeg inside, downloads the speech model by itself on first start and only answers its own window. The installers are not signed, so the first launch shows a warning that can be clicked through. They are attached to each release.
 
 ## 0.1.2 - 2026-12-09 (preview)
 

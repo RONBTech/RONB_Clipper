@@ -36,7 +36,11 @@ with TestClient(server.app, base_url="http://127.0.0.1:8765") as c:
     check("a wrong secret is refused", c.get("/api/status", cookies={"ronb_desktop": "nope"}).status_code, 403)
     check("the right secret is let in", c.get("/api/status", cookies={"ronb_desktop": "secret-for-the-test"}).status_code, 200)
     check("the page opens with the secret", c.get("/", cookies={"ronb_desktop": "secret-for-the-test"}).status_code, 200)
-    check("setup progress is available to the app", c.get("/api/setup", cookies={"ronb_desktop": "secret-for-the-test"}).json().keys() >= {"ready", "percent"}, True)
+    check(
+        "setup progress is available to the app",
+        c.get("/api/setup", cookies={"ronb_desktop": "secret-for-the-test"}).json().keys() >= {"ready", "percent"},
+        True,
+    )
     check("a sign-in return is let through", c.get("/oauth/youtube/callback", follow_redirects=False).status_code != 403, True)
 
 shutil.rmtree(os.environ["RONBCLIPS_DATA"], ignore_errors=True)
