@@ -1,0 +1,26 @@
+{
+  "name": "ronbclips-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "prebuild": "node -e \"require('fs').rmSync('../web/assets',{recursive:true,force:true})\""
+  },
+  "dependencies": {
+    "@astryxdesign/core": "0.7.21",
+    "@astryxdesign/theme-neutral": "0.7.21",
+    "@stylexjs/stylex": "0.19.2",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.21",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "5.1.0",
+    "typescript": "~5.9.3",
+    "vite": "7.2.2"
+  }
+}
