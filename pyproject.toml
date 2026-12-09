@@ -48,8 +48,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/RONBTech/RONB_Clips"
-Repository = "https://github.com/RONBTech/RONB_Clips"
+Homepage = "https://github.com/RONBTech/RONB_Clipper"
+Repository = "https://github.com/RONBTech/RONB_Clipper"
 
 [tool.hatch.build.targets.wheel]
 include = ["studio/**", "web/**"]

@@ -76,7 +76,7 @@ until then uploads from the API stay private.
 - **Updates**: `git pull && docker compose up -d --build`. A restart pauses videos in progress (they pick up
   where they stopped) and live recordings (clips already found are finished from the saved stream).
 - **Rollback**: choose the last known-good release tag from GitHub Releases and set
-  `RONBCLIPS_IMAGE=ghcr.io/ronbtech/ronb_clips:<version>` in `.env`. Keep the data folder and database backup
+  `RONBCLIPS_IMAGE=ghcr.io/ronbtech/ronb_clipper:<version>` in `.env`. Keep the data folder and database backup
   made for that deployment. Stop the app, restore the matching data folder and database backup (the PostgreSQL
   target must be recreated or empty), then start the selected image with `docker compose pull app && docker compose
   up -d --no-build`. Check `/readyz`, `/health/detail`, the dashboard, and one recent clip before reopening access.

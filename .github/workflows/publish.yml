@@ -62,7 +62,7 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
       - name: Verify multi-architecture manifest
         env:
-          IMAGE_REPOSITORY: ghcr.io/ronbtech/ronb_clips
+          IMAGE_REPOSITORY: ghcr.io/ronbtech/ronb_clipper
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           IMAGE="$IMAGE_REPOSITORY:${RELEASE_TAG#v}"
@@ -71,7 +71,7 @@ jobs:
           grep -q 'linux/arm64' /tmp/image-manifest.txt
       - name: Smoke test ARM64 image under QEMU
         env:
-          IMAGE_REPOSITORY: ghcr.io/ronbtech/ronb_clips
+          IMAGE_REPOSITORY: ghcr.io/ronbtech/ronb_clipper
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           IMAGE="$IMAGE_REPOSITORY:${RELEASE_TAG#v}"

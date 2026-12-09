@@ -183,7 +183,7 @@ CLIENT_IP_HEADER = (env("RONBCLIPS_CLIENT_IP_HEADER") or "CF-Connecting-IP").str
 PROXY_IPS = (env("RONBCLIPS_PROXY_IPS") or "127.0.0.1,::1").strip()  # only these may supply a forwarded address
 # The two buttons along the top of the dashboard: the project's code, and where to follow its maker (feedback goes
 # there too). Set either to an empty value to hide that button, or point them at your own pages in a fork.
-REPO_URL = env("RONBCLIPS_REPO_URL", "https://github.com/RONBTech/RONB_Clips").strip()
+REPO_URL = env("RONBCLIPS_REPO_URL", "https://github.com/RONBTech/RONB_Clipper").strip()
 FOLLOW_URL = env("RONBCLIPS_FOLLOW_URL", "https://www.instagram.com/techbyronb/").strip()
 FACEBOOK_URL = env("RONBCLIPS_FACEBOOK_URL", "https://www.facebook.com/techbyronb").strip()
 

@@ -19,7 +19,7 @@ services:
       retries: 6
 
   app:
-    image: ${RONBCLIPS_IMAGE:-ghcr.io/ronbtech/ronb_clips:latest}
+    image: ${RONBCLIPS_IMAGE:-ghcr.io/ronbtech/ronb_clipper:latest}
     build: .
     restart: unless-stopped
     depends_on:

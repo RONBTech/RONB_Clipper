@@ -18,7 +18,7 @@ import httpx
 
 from . import config
 
-REPO = (config.env("RONBCLIPS_UPDATE_REPO") or "RONBTech/RONB_Clips").strip().strip("/")
+REPO = (config.env("RONBCLIPS_UPDATE_REPO") or "RONBTech/RONB_Clipper").strip().strip("/")
 BRANCH = (config.env("RONBCLIPS_UPDATE_BRANCH") or "main").strip()
 ON = config.env("RONBCLIPS_UPDATE_CHECK", "1") != "0" and bool(re.fullmatch(r"[\w.\-]+/[\w.\-]+", REPO))
 EVERY = 60
