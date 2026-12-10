@@ -1,6 +1,7 @@
 {
   "name": "ronb-clips-desktop",
-  "version": "0.1.3",
+  "productName": "RONB Clips",
+  "version": "0.1.4",
   "description": "RONB Clips desktop app",
   "main": "main.js",
   "private": true,

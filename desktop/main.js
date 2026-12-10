@@ -10,7 +10,7 @@ const path = require("path");
 
 const DEV = !app.isPackaged;
 const ROOT = path.resolve(__dirname, "..");                      // the repository, when run from source
-let server = null, win = null, port = 0, quitting = false;
+let server = null, win = null, port = 0, quitting = false, setupError = "";
 const token = crypto.randomBytes(24).toString("hex");
 
 const lock = app.requestSingleInstanceLock();
@@ -86,7 +86,7 @@ async function waitForSetup() {
   for (;;) {
     const s = await setupStatus();
     if (s && s.ready) return true;
-    if (s && s.error) { if (++failures > 3) return false; }
+    if (s && s.error) { setupError = s.error; if (++failures > 3) return false; }
     if (win && !win.isDestroyed()) {
       const text = s && s.doing ? `Getting the speech model (one time, about 480 MB): ${s.percent}%` : "Getting ready…";
       win.webContents.executeJavaScript(`document.getElementById("m").textContent = ${JSON.stringify(text)}`).catch(() => {});
@@ -125,7 +125,7 @@ app.whenReady().then(async () => {
   makeWindow();
   if (!await ready()) { dialog.showErrorBox("RONB Clips could not start", "The server did not answer in time. See server.log in " + app.getPath("userData")); return app.quit(); }
   if (!await waitForSetup()) {
-    dialog.showErrorBox("RONB Clips could not get its speech model", "The one-time download (about 480 MB) failed. Check the internet connection and free disk space, then open RONB Clips again.");
+    dialog.showErrorBox("RONB Clips could not get its speech model", "The one-time download (about 480 MB) failed. Check the internet connection and free disk space, then open RONB Clips again.\n\nDetails: " + setupError);
     return app.quit();
   }
   await session.defaultSession.cookies.set({url: `http://127.0.0.1:${port}`, name: "ronb_desktop", value: token, httpOnly: true, sameSite: "strict"});

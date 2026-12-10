@@ -32,6 +32,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -c constraints.txt -r requirements.txt pyinstaller
           python -m PyInstaller desktop/server.spec --noconfirm --distpath desktop/build --workpath desktop/build/work
+      - name: Check the packed server can download securely
+        shell: bash
+        run: desktop/build/server/ronbclips-server --check-https
       - name: Build the installer
         shell: bash
         working-directory: desktop

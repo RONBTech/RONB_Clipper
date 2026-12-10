@@ -1,6 +1,12 @@
 # Changelog
 
-Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.3`.
+Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.4`.
+
+## 0.1.4 - 2026-12-10 (preview)
+
+### Fixed
+
+- Desktop app: the speech model could not be downloaded on a Mac even with working internet, because the packed server could not verify secure websites. The app now brings its own certificate list, and shows the real reason if a download fails.
 
 ## 0.1.3 - 2026-12-10 (preview)
 

@@ -7,7 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # the repository folder (this file sits in desktop/)
 
 datas, binaries, hidden = [(os.path.join(ROOT, "web"), "web"), (os.path.join(ROOT, "studio", "fonts"), "studio/fonts")], [], []
-for pkg in ("sherpa_onnx", "soundfile", "yt_dlp", "uvicorn", "pydantic", "multipart"):
+for pkg in ("sherpa_onnx", "soundfile", "yt_dlp", "uvicorn", "pydantic", "multipart", "certifi"):
     d, b, h = collect_all(pkg)
     datas += d
     binaries += b

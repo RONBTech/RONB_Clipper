@@ -58,6 +58,7 @@ def ensure() -> None:
             logs.emit("model.download_ready", msg="Speech model ready.")
         except Exception as e:  # noqa: BLE001
             state["error"] = str(e)[-200:]
+            logs.emit("model.download_failed", "error", msg="The speech model could not be downloaded.", error=state["error"])
             raise RuntimeError(
                 "RONB Clips couldn't download its speech model (about 480 MB, needed once). Check the "
                 "internet connection and free disk space, then try again."
