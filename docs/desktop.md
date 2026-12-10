@@ -1,4 +1,4 @@
-# The desktop app (Windows and Mac)
+# The desktop app (Windows, Mac and Linux)
 
 The desktop app is RONB Clips in a window of its own. Nothing is rewritten: a small Electron program starts the same
 server on your computer, on a random port that only this window can use, and shows it.
@@ -10,6 +10,9 @@ Download the file for your computer from the [Releases page](https://github.com/
 - **Windows:** `RONB-Clips-…-Windows-x64.exe`, the installer. (The `.zip` is the same app without an installer.)
 - **Mac, Apple chip (M1 or newer):** `…-macOS-arm64.dmg`.
 - **Mac, Intel:** `…-macOS-x86_64.dmg`.
+- **Linux (64-bit):** `…-Linux-x86_64.AppImage`. Make it executable (`chmod +x`), then double-click or run it. If it
+  does not start and the terminal mentions the "SUID sandbox", run it with `--no-sandbox`; if it mentions FUSE,
+  install `libfuse2`.
 
 The apps are **not signed**: signing costs money every year, and this project is free and open source. Your computer
 shows a warning the first time. It is safe to continue if you downloaded the file from this project's Releases page.

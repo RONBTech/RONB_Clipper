@@ -1,6 +1,6 @@
 name: Desktop apps
 
-# Builds the Windows and Mac installers (unsigned, free) and attaches them to the release for the tag.
+# Builds the Windows, Mac and Linux apps (unsigned, free) and attaches them to the release for the tag.
 # Run it by hand from the Actions tab to try a build without releasing: the installers come back as downloads.
 on:
   push:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26, macos-15-intel]
+        os: [windows-latest, macos-26, macos-15-intel, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +58,7 @@ jobs:
             desktop/dist/*.exe
             desktop/dist/*.dmg
             desktop/dist/*.zip
+            desktop/dist/*.AppImage
           if-no-files-found: error
       - name: Attach them to the release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -71,7 +72,7 @@ jobs:
             sleep 30
           done
           ARCH=$(uname -m); [ "$RUNNER_OS" = "Windows" ] && ARCH=x64
-          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.zip; do
+          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.zip desktop/dist/*.AppImage; do
             [ -f "$f" ] || continue
             base=$(basename "$f"); ext="${base##*.}"
             cp "$f" "RONB-Clips-${GITHUB_REF_NAME}-${RUNNER_OS}-${ARCH}.${ext}"
