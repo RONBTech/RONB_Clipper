@@ -35,6 +35,13 @@ jobs:
       - name: Check the packed server can download securely
         shell: bash
         run: desktop/build/server/ronbclips-server --check-https
+      - name: Get the speech model to put inside the app (about 480 MB)
+        shell: bash
+        run: |
+          RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model
+          rm -rf desktop/build/models/*/test_wavs desktop/build/data
+          test -f desktop/build/models/*/tokens.txt
+          cp desktop/MODEL-LICENSE.txt desktop/build/models/
       - name: Build the installer
         shell: bash
         working-directory: desktop

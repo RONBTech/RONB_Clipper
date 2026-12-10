@@ -21,7 +21,7 @@ shows a warning the first time. It is safe to continue if you downloaded the fil
 Mac says the app is "damaged", open Terminal and run `xattr -cr "/Applications/RONB Clips.app"`.
 
 Your videos, clips and settings are kept in the app's own folder (`%APPDATA%\RONB Clips` on Windows,
-`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and the first start downloads the speech model by itself (about 480 MB, once) with a progress screen before the app opens.
+`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model, so the first start downloads nothing. That makes the installer large (about 700 MB). The model is NVIDIA Parakeet TDT 0.6b v2, used under the CC BY 4.0 licence.
 
 ## How it works
 
@@ -42,6 +42,8 @@ You need Python 3.11+, Node.js 20+ and, for the Mac app, a Mac (Mac apps cannot 
 ```bash
 pip install -r requirements.txt pyinstaller
 python -m PyInstaller desktop/server.spec --noconfirm --distpath desktop/build --workpath desktop/build/work
+RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model   # the speech model
+cp desktop/MODEL-LICENSE.txt desktop/build/models/
 cd desktop && npm install && npm run dist
 ```
 

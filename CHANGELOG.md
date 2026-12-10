@@ -1,6 +1,12 @@
 # Changelog
 
-Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.4`.
+Changes are recorded here for each release. Version entries follow Semantic Versioning. The first stable `1.0.0` release has not been published yet; `pyproject.toml` currently identifies the preview package as `0.1.5`.
+
+## 0.1.5 - 2026-12-10 (preview)
+
+### Changed
+
+- Desktop app: the speech model now comes inside the installer, so the first start downloads nothing. The installers are about 500 MB larger.
 
 ## 0.1.4 - 2026-12-10 (preview)
 

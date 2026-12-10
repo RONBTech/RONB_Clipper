@@ -49,6 +49,8 @@ function startServer() {
     PYTHONUNBUFFERED: "1",
   };
   if (!DEV && fs.existsSync(ffmpeg)) env.RONBCLIPS_FFMPEG_DIR = ffmpeg;
+  const models = path.join(process.resourcesPath || "", "models");   // the speech model that comes inside the app
+  if (!DEV && fs.existsSync(models) && !env.RONBCLIPS_MODELS && !env.RONBCLIPS_ASR_MODEL) env.RONBCLIPS_MODELS = models;
   const {cmd, args, cwd} = serverCommand();
   const log = fs.createWriteStream(path.join(app.getPath("userData"), "server.log"), {flags: "a"});
   server = spawn(cmd, args, {cwd, env, windowsHide: true});
