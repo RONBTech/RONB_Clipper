@@ -1,75 +1,17 @@
 {
   "name": "ronb-clips-desktop",
-  "productName": "RONB Clips",
   "version": "0.1.5",
   "description": "RONB Clips desktop app",
-  "main": "main.js",
   "private": true,
   "author": "RONBTech",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
-    "dist": "node prepare.js && electron-builder",
-    "prepare-ffmpeg": "node prepare.js"
+    "start": "tauri dev",
+    "dist": "node pack.js"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8",
+    "@tauri-apps/cli": "^2.13.0",
     "ffmpeg-static": "^5.2.0",
     "ffprobe-static": "^3.1.0"
-  },
-  "build": {
-    "appId": "com.ronbtech.ronbclips",
-    "productName": "RONB Clips",
-    "files": [
-      "main.js",
-      "loading.html",
-      "icon.png"
-    ],
-    "extraResources": [
-      {
-        "from": "build/server",
-        "to": "server"
-      },
-      {
-        "from": "build/ffmpeg",
-        "to": "ffmpeg"
-      },
-      {
-        "from": "build/models",
-        "to": "models"
-      }
-    ],
-    "win": {
-      "target": [
-        "nsis",
-        "zip"
-      ],
-      "icon": "icon.png",
-      "signAndEditExecutable": false
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "perMachine": false
-    },
-    "mac": {
-      "target": [
-        "dmg"
-      ],
-      "category": "public.app-category.video",
-      "icon": "icon.png",
-      "identity": null
-    },
-    "dmg": {
-      "title": "RONB Clips"
-    },
-    "linux": {
-      "target": [
-        "AppImage"
-      ],
-      "category": "AudioVideo",
-      "icon": "icon.png"
-    }
   }
 }

@@ -1,18 +1,20 @@
 # The desktop app (Windows, Mac and Linux)
 
-The desktop app is RONB Clips in a window of its own. Nothing is rewritten: a small Electron program starts the same
-server on your computer, on a random port that only this window can use, and shows it.
+The desktop app is RONB Clips in a window of its own. Nothing is rewritten: a small program written with Tauri starts the
+same server on your computer, which only answers this window, and shows it.
 
 ## Installing it
 
 Download the file for your computer from the [Releases page](https://github.com/RONBTech/RONB_Clipper/releases):
 
-- **Windows:** `RONB-Clips-…-Windows-x64.exe`, the installer. (The `.zip` is the same app without an installer.)
+- **Windows:** `RONB-Clips-…-Windows-x64.exe`, the installer.
 - **Mac, Apple chip (M1 or newer):** `…-macOS-arm64.dmg`.
 - **Mac, Intel:** `…-macOS-x86_64.dmg`.
 - **Linux (64-bit):** `…-Linux-x86_64.AppImage`. Make it executable (`chmod +x`), then double-click or run it. If it
-  does not start and the terminal mentions the "SUID sandbox", run it with `--no-sandbox`; if it mentions FUSE,
-  install `libfuse2`.
+  does not start and the terminal mentions FUSE, install `libfuse2`.
+
+**Coming from version 0.1.5 or older?** The app is now built differently. On Windows, uninstall the old RONB Clips
+first (Settings, Apps), so you do not end up with two. Your videos, clips and settings stay and the new one finds them.
 
 The apps are **not signed**: signing costs money every year, and this project is free and open source. Your computer
 shows a warning the first time. It is safe to continue if you downloaded the file from this project's Releases page.
@@ -24,28 +26,38 @@ shows a warning the first time. It is safe to continue if you downloaded the fil
 Mac says the app is "damaged", open Terminal and run `xattr -cr "/Applications/RONB Clips.app"`.
 
 Your videos, clips and settings are kept in the app's own folder (`%APPDATA%\RONB Clips` on Windows,
-`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model, so the first start downloads nothing. That makes the installer large (about 700 MB). The model is NVIDIA Parakeet TDT 0.6b v2, used under the CC BY 4.0 licence.
+`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model, so the first start downloads nothing.
+
+The app comes with a smaller, faster speech model than RONB Clips run from source: about 2.8 times as fast and a quarter
+of the download, with slightly more wrong words (4.6% against 2.9% in our test). It is NVIDIA and Suno's Parakeet TDT-CTC 110M,
+used under the CC BY 4.0 licence. Like the larger one, it understands English only. To use the larger one instead, start the
+app with `RONBCLIPS_ASR_MODEL=sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` set on your computer; it is downloaded once.
+
+Clips are made on your graphics card when it can: NVIDIA, Intel and AMD on Windows, any Mac, and on Linux when your own
+ffmpeg supports it (`sudo apt install ffmpeg`; the one inside the Linux app uses the processor only).
 
 ## How it works
 
 | Part | What it does |
 |---|---|
-| `desktop/main.js` | The Electron program: picks a free port, starts the server with a secret, opens the window, stops the server when you quit |
+| `desktop/src-tauri/` | The Tauri program (Rust): picks a free port, starts the server with a secret, opens the window, stops the server when you quit |
 | `desktop/server.spec`, `server_entry.py` | PyInstaller recipe that packs the Python server (`studio/`, `web/`, fonts) into one folder |
+| `desktop/pack.js` | Makes the installer for this computer, with everything inside |
 | `desktop/prepare.js` | Copies `ffmpeg` and `ffprobe` for this computer next to the server |
-| `.github/workflows/desktop.yml` | Builds the Windows and Mac installers on GitHub for free and attaches them to the release |
+| `.github/workflows/desktop.yml` | Builds the Windows, Mac and Linux apps on GitHub for free and attaches them to the release |
 
 The server only answers a window that holds the secret (`RONBCLIPS_DESKTOP_TOKEN`), so other programs and websites on
 the same computer cannot use your RONB Clips or its AI key.
 
 ## Building it yourself
 
-You need Python 3.11+, Node.js 20+ and, for the Mac app, a Mac (Mac apps cannot be built on Windows).
+You need Python 3.11+, Node.js 20+, [Rust](https://rustup.rs) and, for the Mac app, a Mac (Mac apps cannot be built on
+Windows). On Linux also `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xdg-utils file gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav`.
 
 ```bash
 pip install -r requirements.txt pyinstaller
 python -m PyInstaller desktop/server.spec --noconfirm --distpath desktop/build --workpath desktop/build/work
-RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model   # the speech model
+RONBCLIPS_ASR_MODEL=sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8 RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model   # the speech model
 cp desktop/MODEL-LICENSE.txt desktop/build/models/
 cd desktop && npm install && npm run dist
 ```

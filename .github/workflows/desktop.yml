@@ -26,6 +26,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Get what the Linux window needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xdg-utils file \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl gstreamer1.0-alsa gstreamer1.0-pulseaudio
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/src-tauri/target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
       - name: Pack the server into one folder (PyInstaller)
         shell: bash
         run: |
@@ -35,8 +47,10 @@ jobs:
       - name: Check the packed server can download securely
         shell: bash
         run: desktop/build/server/ronbclips-server --check-https
-      - name: Get the speech model to put inside the app (about 480 MB)
+      - name: Get the speech model to put inside the app (about 110 MB)
         shell: bash
+        env:
+          RONBCLIPS_ASR_MODEL: sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8  # the small one
         run: |
           RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model
           rm -rf desktop/build/models/*/test_wavs desktop/build/data
@@ -45,11 +59,9 @@ jobs:
       - name: Build the installer
         shell: bash
         working-directory: desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"   # no paid certificate: the installers are unsigned
         run: |
-          npm install
-          npm run dist -- --publish never
+          npm ci
+          npm run dist
       - name: Keep the installers
         uses: actions/upload-artifact@v4
         with:
@@ -57,7 +69,6 @@ jobs:
           path: |
             desktop/dist/*.exe
             desktop/dist/*.dmg
-            desktop/dist/*.zip
             desktop/dist/*.AppImage
           if-no-files-found: error
       - name: Attach them to the release
@@ -72,7 +83,7 @@ jobs:
             sleep 30
           done
           ARCH=$(uname -m); [ "$RUNNER_OS" = "Windows" ] && ARCH=x64
-          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.zip desktop/dist/*.AppImage; do
+          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.AppImage; do
             [ -f "$f" ] || continue
             base=$(basename "$f"); ext="${base##*.}"
             cp "$f" "RONB-Clips-${GITHUB_REF_NAME}-${RUNNER_OS}-${ARCH}.${ext}"

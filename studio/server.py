@@ -242,7 +242,13 @@ class Gate:
                 # inside the desktop app: other programs and websites on this computer cannot use the server. The
                 # sign-in return from YouTube, Instagram or TikTok comes through the ordinary browser, so it is let in
                 # (it is checked by its own one-time state).
-                if not hmac.compare_digest(req.cookies.get("ronb_desktop", ""), config.DESKTOP_TOKEN):
+                secret = config.DESKTOP_TOKEN.encode()
+                if path == "/desktop/open" and hmac.compare_digest(req.query_params.get("key", "").encode(), secret):
+                    # the app's window, showing its secret once: it gets a cookie and the first page
+                    resp = RedirectResponse("/", 303, headers={"Cache-Control": "private, no-store"})
+                    resp.set_cookie("ronb_desktop", config.DESKTOP_TOKEN, httponly=True, samesite="lax")
+                    return await resp(scope, receive, send)
+                if not hmac.compare_digest(req.cookies.get("ronb_desktop", "").encode(), secret):
                     return await deny(
                         403, "This page opens inside the RONB Clips desktop app. If you just connected an account, go back to the app."
                     )

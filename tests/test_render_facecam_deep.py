@@ -332,6 +332,14 @@ try:
         got = render._render_in(WORK, src, out, "fallback", 0.0, 2.0, "crop", 1080, ass_text)
         check("x264 takes over when the card cannot encode", got["file"], "fallback.mp4")
         check("the dead encoder is remembered for later clips", "nvenc" in render._dead, True)
+
+        render._dead.clear()
+        answers[:] = [SimpleNamespace(returncode=1, stderr="bad video"), SimpleNamespace(returncode=1, stderr="bad video")]
+        try:
+            render._render_in(Path(tempfile.mkdtemp(dir=WORK)), src, out, "broken", 0.0, 2.0, "crop", 1080, ass_text)
+        except RuntimeError:
+            pass
+        check("a video nothing can encode does not switch the card off", "nvenc" in render._dead, False)
 finally:
     render._dead.clear()
     render._dead.update(real_dead)

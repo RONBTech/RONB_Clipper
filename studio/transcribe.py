@@ -66,6 +66,31 @@ def _sherpa():
         return _lib["mod"]
 
 
+def _find_card_libraries():
+    """The NVIDIA libraries installed by scripts/setup_gpu_speech.py sit inside Python's own package folder, where the
+    speech library does not look. They are loaded by hand here first, so it finds them already there."""
+    import ctypes
+    import site
+    import sys
+    from pathlib import Path
+
+    roots = [Path(p) / "nvidia" for p in {*site.getsitepackages(), *sys.path} if p and (Path(p) / "nvidia").is_dir()]
+    for root in roots:
+        if os.name == "nt":
+            for folder in root.glob("*/bin"):
+                os.add_dll_directory(str(folder))
+                os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
+            continue
+        # only the main ones, in this order: each finds its own parts next to itself, and loading those parts by
+        # hand as well makes the card refuse the work
+        for name in ("libcudart.so.*", "libcublasLt.so.*", "libcublas.so.*", "libcufft.so.*", "libcudnn.so.*"):
+            for lib in sorted(root.glob(f"*/lib/{name}")):
+                try:
+                    ctypes.CDLL(str(lib))
+                except OSError:
+                    pass  # the speech library says what is missing, and the processor does the work instead
+
+
 def _load_sherpa():
     """On Windows a file whose full path is over 260 characters cannot be loaded, which happens when RONB Clips sits in a
     deep folder ("DLL load failed ... The filename or extension is too long"). Then the library is loaded through
@@ -73,6 +98,8 @@ def _load_sherpa():
     in a short folder (AppData\\Local\\RONBTech\\lib), made once."""
     import sys
 
+    if PROVIDER == "cuda":
+        _find_card_libraries()
     try:
         import sherpa_onnx
 

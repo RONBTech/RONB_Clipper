@@ -41,6 +41,13 @@ with TestClient(server.app, base_url="http://127.0.0.1:8765") as c:
         c.get("/api/setup", cookies={"ronb_desktop": "secret-for-the-test"}).json().keys() >= {"ready", "percent"},
         True,
     )
+    check(
+        "the window's secret opens the first page", c.get("/desktop/open?key=secret-for-the-test", follow_redirects=False).status_code, 303
+    )
+    check("the window is then let in by its cookie", c.get("/api/status").status_code, 200)
+    c.cookies.clear()
+    check("a wrong secret does not open it", c.get("/desktop/open?key=nope").status_code, 403)
+    check("odd characters in a secret are refused, not an error", c.get("/desktop/open?key=%C3%A9").status_code, 403)
     check("a sign-in return is let through", c.get("/oauth/youtube/callback", follow_redirects=False).status_code != 403, True)
 
 shutil.rmtree(os.environ["RONBCLIPS_DATA"], ignore_errors=True)

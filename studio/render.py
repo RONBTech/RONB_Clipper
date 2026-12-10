@@ -319,7 +319,7 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
     final = out_dir / f"{name}.mp4"
     in_work = _same_disk(work, out_dir) or len(str(final)) > 180
     target = Path(f"{name}.mp4") if in_work else final
-    error = None
+    error, failed = None, []
     for label, encoder in encoders():
         proc = subprocess.run(
             base + encoder + [str(target)],
@@ -332,10 +332,11 @@ def _render_in(work: Path, src: Path, out_dir: Path, name: str, start, end, layo
             timeout=RENDER_SECONDS,
         )
         if proc.returncode == 0:
+            # Only now is it clear the earlier encoders were at fault, and not the video: skip them from here on.
+            _dead.update(failed)
             break
         error = proc.stderr[-1200:]
-        if label != "x264":
-            _dead.add(label)
+        failed.append(label)
     else:
         if not in_work:
             final.unlink(missing_ok=True)

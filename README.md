@@ -65,6 +65,10 @@ python -m studio.server
 
 The first start downloads the speech model by itself (about 480 MB, once).
 
+Have an NVIDIA graphics card? `python scripts/setup_gpu_speech.py` moves speech to text onto it (Windows or Linux,
+downloads about 3 GB once). It checks that the card works first; `--off` goes back. Making the clips uses your graphics
+card already, whenever it can.
+
 Open http://127.0.0.1:8765. There is no sign-in: it opens straight into the dashboard. Go to **Settings, AI**, choose
 your AI service, paste your key and press **Save and test** (see [Choose your AI](#choose-your-ai)).
 
@@ -119,7 +123,7 @@ Everything is set through environment variables, normally in a `.env` file next 
 |---|---|
 | `studio/` | The server: FastAPI, the clip pipeline, live recording and connected accounts |
 | `studio/ai.py` | The only file that talks to an AI service. Add a provider here |
-| `desktop/` | The Windows, Mac and Linux app (Electron plus the packed server). See `docs/desktop.md` |
+| `desktop/` | The Windows, Mac and Linux app (a small Tauri program plus the packed server). See `docs/desktop.md` |
 | `web/` | The app and public policy pages (the built React app; its source is in `frontend/`) |
 | `tests/` | Tests that run against a throwaway copy of the app |
 | `deploy/`, `Dockerfile`, `docker-compose.yml` | One-server deployment with PostgreSQL and automatic HTTPS |

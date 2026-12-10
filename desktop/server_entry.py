@@ -2,17 +2,56 @@
 
 import multiprocessing
 import os
+import signal
 import sys
+import threading
+
+
+def _fix_packed_surroundings():
+    """Three things a packed program needs put right before RONB Clips itself starts."""
+    # It does not know where this computer keeps its list of trusted websites (on a Mac every secure download then
+    # fails). Use the list that comes with the app, unless one was set on purpose.
+    import certifi
+
+    os.environ.setdefault("SSL_CERT_FILE", certifi.where())
+    # On Linux it is started with its own libraries first in line. ffmpeg must not be handed those: it wants the
+    # computer's own, above all the graphics card's.
+    if sys.platform.startswith("linux"):
+        before = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if before:
+            os.environ["LD_LIBRARY_PATH"] = before
+    # On Windows a program without a window is given nowhere to print, so the log would stay empty.
+    for number, name in ((1, "stdout"), (2, "stderr")):
+        if getattr(sys, name) is None:
+            try:
+                setattr(sys, name, open(number, "w", encoding="utf-8", errors="replace", buffering=1, closefd=False))
+            except OSError:
+                pass
+
+
+def _close_with_the_app():
+    """Stops the server when the desktop app goes away, even if it crashed: the app holds one end of a line to this
+    program and says "desktop" on it; when the line is cut, the app is gone."""
+
+    def watch():
+        try:
+            if not os.read(0, 64).startswith(b"desktop"):
+                return
+            while os.read(0, 64):
+                pass
+        except OSError:
+            return
+        signal.raise_signal(signal.SIGINT)
+
+    threading.Thread(target=watch, daemon=True).start()
+
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
     if getattr(sys, "frozen", False):
-        # The packed Python does not know where this computer keeps its list of trusted websites (on a Mac every
-        # secure download then fails). Use the list that comes with the app, unless one was set on purpose.
-        import certifi
-
-        os.environ.setdefault("SSL_CERT_FILE", certifi.where())
-    if "--check-https" in sys.argv:  # used by the build: can the packed server download the speech model?
+        _fix_packed_surroundings()
+    if "--check-https" in sys.argv:  # used by the build: can the packed server download securely?
         import urllib.request
 
         from studio.fetch_model import URL
@@ -20,6 +59,8 @@ if __name__ == "__main__":
         with urllib.request.urlopen(urllib.request.Request(URL, method="HEAD"), timeout=60) as r:  # nosec B310
             print("HTTPS works:", r.status, os.environ.get("SSL_CERT_FILE", ""))
         sys.exit(0)
+    if os.environ.get("RONBCLIPS_DESKTOP_TOKEN"):
+        _close_with_the_app()
     from studio.server import main
 
     main()
