@@ -816,7 +816,6 @@ def _run_job(job):
     exact = {}  # clip id -> (from, to, words): our own model's words for just that clip
 
     began = {}  # clip id -> when work on it started
-    audio = []  # filled after extraction; initial value keeps nested clip work type-safe
 
     def make(clip, words_now):
         nonlocal audio

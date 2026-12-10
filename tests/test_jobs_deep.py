@@ -420,6 +420,7 @@ with ctx.as_user(UID):
     check("clips get the chosen options", (full["clips"][0]["style"], full["clips"][0]["layout"]), ("bounce", "blur"))
     check("a full job records AI use", full["ai"]["tokens"], 12)
     check("a full job transcribes the audio", len(transcription_calls) >= 1, True)
+    check("the whole sound is transcribed, not an empty one", transcription_calls[0], 30 * 16000)
     check("a full job sends one notice", len(notice_calls), 1)
     check("the notice says how many clips are ready", notice_calls[0][2], "1 clip ready")
     check("a full job takes a recorded time", isinstance(full.get("took"), int), True)
