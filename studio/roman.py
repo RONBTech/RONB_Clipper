@@ -171,7 +171,131 @@ _NEPALI_WORDS = {
     "लाग्यो": "lagyo",
     "भिडियो": "video",
     "फर्कन्छु": "farkanchhu",
+    "मात्र": "matra",
+    "मात्रै": "matrai",
+    "तर": "tara",
+    "अनि": "ani",
+    "किन": "kina",
+    "सबै": "sabai",
+    "सबैभन्दा": "sabaibhanda",
+    "एउटा": "euta",
+    "दुईटा": "duita",
+    "तीनवटा": "tinwata",
+    "वटा": "wata",
+    "तीन": "tin",
+    "ठिक": "thik",
+    "ठीक": "thik",
+    "यहाँ": "yaha",
+    "त्यहाँ": "tyaha",
+    "कहाँ": "kaha",
+    "माथि": "mathi",
+    "टाढा": "tadha",
+    "ताडा": "tadha",
+    "बाट": "bata",
+    "लागि": "lagi",
+    "साथी": "sathi",
+    "मान्छे": "manchhe",
+    "राम्रो": "ramro",
+    "सानो": "sano",
+    "ठूलो": "thulo",
+    "ठुलो": "thulo",
+    "चार": "char",
+    "लाख": "lakh",
+    "आफ्नो": "aafno",
+    "आफू": "aafu",
+    "आफैं": "aafai",
+    "आउँछ": "aauchha",
+    "जान्छ": "janchha",
+    "भन्दा": "bhanda",
+    "एकदम": "ekdam",
+    "त्यसपछि": "tyaspachhi",
+    "यसरी": "yasari",
+    "हजार": "hajar",
+    "बराबर": "barabar",
+    "नेपाल": "Nepal",
+    "नेपाली": "Nepali",
+    # English words the speech model sometimes writes in Nepali letters
+    "भिडियोज": "videos",
+    "विडियो": "video",
+    "फोन": "phone",
+    "मोबाइल": "mobile",
+    "इन्टरनेट": "internet",
+    "वाइफाइ": "wifi",
+    "डाटा": "data",
+    "अनलाइन": "online",
+    "एप": "app",
+    "च्यानल": "channel",
+    "सब्स्क्राइब": "subscribe",
+    "लाइक": "like",
+    "सेयर": "share",
+    "शेयर": "share",
+    "कमेन्ट": "comment",
+    "फलो": "follow",
+    "मिटर": "meter",
+    "किमिटर": "kilometer",
+    "किमेटर": "kilometer",
+    "किलोमिटर": "kilometer",
+    "सेकेन्ड": "second",
+    "माइक्रोसेकेन्ड": "microsecond",
+    "मिनेट": "minute",
+    "घण्टा": "ghanta",
+    "स्याटेलाइट": "satellite",
+    "साइटलाइट": "satellite",
+    "जीपिएस": "GPS",
+    "जिपिएस": "GPS",
+    "मेसेज": "message",
+    "लोकेसन": "location",
+    "म्याप": "map",
+    "कम्प्युटर": "computer",
+    "टेक्नोलोजी": "technology",
+    "फेसबुक": "Facebook",
+    "युट्युब": "YouTube",
+    "टिकटक": "TikTok",
+    "गेम": "game",
+    "टिम": "team",
+    "डलर": "dollar",
+    "पर्सेन्ट": "percent",
+    "अफिस": "office",
+    "स्कुल": "school",
+    "डाक्टर": "doctor",
+    "बस": "bas",
 }
+_NEPALI_WORDS.update({k.replace("ँ", ""): v for k, v in _NEPALI_WORDS.items()})  # the same without the nasal mark
+# The little words Nepali writes joined to the end of another one: फोनको -> phone ko is typed "phoneko".
+_NEPALI_ENDINGS = {
+    "हरूलाई": "harulai",
+    "हरुलाई": "harulai",
+    "हरूको": "haruko",
+    "हरुको": "haruko",
+    "हरूले": "harule",
+    "हरुले": "harule",
+    "हरूमा": "haruma",
+    "हरुमा": "haruma",
+    "हरू": "haru",
+    "हरु": "haru",
+    "लाई": "lai",
+    "देखि": "dekhi",
+    "सँग": "sanga",
+    "बाट": "bata",
+    "को": "ko",
+    "का": "ka",
+    "की": "ki",
+    "मा": "ma",
+    "ले": "le",
+    "नै": "nai",
+}
+
+
+def _nepali_word(stem: str) -> str | None:
+    """A Nepali word with a known everyday spelling, or one with a little ending (spelled by itself). None if it is neither."""
+    if stem in _NEPALI_WORDS:
+        return _NEPALI_WORDS[stem]
+    for ending, roman in _NEPALI_ENDINGS.items():
+        if stem.endswith(ending) and len(stem) > len(ending):
+            return _word(stem[: -len(ending)], "ne") + roman
+    return None
+
+
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 OTHER_SCRIPT = re.compile(r"[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")  # Urdu / Arabic letters
 
@@ -339,8 +463,11 @@ def _word(w: str, language: str = "") -> str:
     m = re.match(r"^(.*?)([।॥,.!?;:]+)$", w)
     stem, tail = (m.group(1), m.group(2).replace("।", ".").replace("॥", ".")) if m else (w, "")
     w = stem
-    if language.startswith("ne") and stem in _NEPALI_WORDS:
-        return _NEPALI_WORDS[stem] + tail
+    nepali = language.startswith("ne")
+    if nepali:
+        w = stem = stem.replace("ँ", "")  # only a nasal sound, which people leave out when they type: हेरौँ -> herau
+    if nepali and (known := _nepali_word(stem)):
+        return known + tail
     words = _HINDI_GUIDE_WORDS if language.startswith("hi") else _WORDS
     if stem in words:
         return words[stem] + tail
@@ -383,9 +510,13 @@ def _word(w: str, language: str = "") -> str:
     letters = [u for u in units if u[2] or u[1]]
     # Hindi drops the carried "a" at the end of a word, and between a vowel and another vowel-carrying letter
     # (कहना -> kahna, not kahana). Looked at right to left, as speakers do.
-    if len(letters) > 1 and letters[-1][3]:
+    # Nepali says that last "a" after joined letters and in some endings: मात्र -> matra, गरेर -> garera, छैन -> chhaina.
+    said = nepali and len(letters) > 1 and ((letters[-2][2] and not letters[-2][1]) or stem.endswith(("ेर", "एर", "छ", "ैन", "इन")))
+    if len(letters) > 1 and letters[-1][3] and not said:
         letters[-1][1] = None
     for k in range(len(letters) - 2, 0, -1):
+        if nepali:
+            break  # Nepali spelling already marks the letters whose "a" is not said (गर्नु), so the rest are: कसरी -> kasari
         u, before, after = letters[k], letters[k - 1], letters[k + 1]
         if u[3] and before[1] and after[2] and after[1] and "nasal" not in before:
             u[1] = None

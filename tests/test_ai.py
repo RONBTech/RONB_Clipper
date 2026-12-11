@@ -55,6 +55,16 @@ def fake_post(url, json=None, headers=None, timeout=None, **_k):  # noqa: A002
                 "usage": {"prompt_tokens": 90, "completion_tokens": 20},
             },
         )
+    if url.endswith("/api/chat"):
+        return Reply(
+            200,
+            {
+                "message": {"content": globals()["json_text"]({"items": [CLIP]})},
+                "done_reason": "stop",
+                "prompt_eval_count": 60,
+                "eval_count": 15,
+            },
+        )
     if url.endswith("/messages"):
         return Reply(
             200,
@@ -123,6 +133,13 @@ config._kept.clear()
 check("ollama needs no key", ai.ready() and ai.label().startswith("Ollama"))
 out, _s, _w = ai.call("model-a", "hello", brain.SCHEMA)
 check("ollama: no key header is sent", "Authorization" not in seen[0][2] and out == [CLIP])
+check("ollama: asked in its own way, with room for the whole question", seen[0][0] == "http://127.0.0.1:11434/api/chat", seen[0][0])
+check("ollama: tokens read", (_s, _w) == (60, 15))
+ai.call("model-a", "word " * 12000, brain.SCHEMA)
+small, big = seen[0][1]["options"]["num_ctx"], seen[-1][1]["options"]["num_ctx"]
+check("ollama: a longer transcript gets more room", small == 8192 and 16000 < big <= 32768, str((small, big)))
+ai.call("model-a", "क" * 20000, brain.SCHEMA)
+check("ollama: Nepali needs more room for the same length", seen[-1][1]["options"]["num_ctx"] >= 20000)
 use("gemini")
 check("gemini without a key is not ready", not ai.ready())
 os.environ["RONBCLIPS_AI_KEY"] = "test-key-123456"

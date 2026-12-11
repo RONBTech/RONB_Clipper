@@ -91,12 +91,25 @@ answers["now"] = ["Yaar", "ye", "kya", "hai"]
 check("Urdu script becomes the AI's Roman spelling", text(brain.fix_caption_words(urdu, "")) == "Yaar ye kya hai")
 brain.ask_ai = no_ai
 nepali = ws("नमस्ते साथी आज")
+for nepali_word, spelled in {
+    "गरेर": "garera",
+    "मात्र": "matra",
+    "छैन": "chhaina",
+    "कसरी": "kasari",
+    "हेरौँ": "herau",
+    "पुग्छ": "pugchha",
+    "फोनको": "phoneko",
+    "मिटरबाट": "meterbata",
+    "घर": "ghar",
+}.items():
+    check(f"Nepali {nepali_word} is typed {spelled}", roman.to_roman(nepali_word, "ne") == spelled, roman.to_roman(nepali_word, "ne"))
+check("the same word in a Hindi video keeps its Hindi spelling", roman.to_roman("कसरी", "hi") == "kasri", roman.to_roman("कसरी", "hi"))
 check("Nepali script is romanized without AI", text(brain.fix_caption_words(nepali, "", "ne")) == "namaste sathi aaj")
 # The everyday Nepali spellings from the guide that sits with the project, and the spellings they replace in Hindi.
 check(
     "Nepali words get their own chat spellings",
     roman.to_roman("म काठमाडौं जान्छु। धन्यवाद, तपाईंलाई भेटेर खुसी लाग्यो।", "ne")
-    == "ma Kathmandu jaanchhu. dhanyabad, tapailai bheter khusi lagyo.",
+    == "ma Kathmandu jaanchhu. dhanyabad, tapailai bhetera khusi lagyo.",
     roman.to_roman("म काठमाडौं जान्छु। धन्यवाद, तपाईंलाई भेटेर खुसी लाग्यो।", "ne"),
 )
 check(

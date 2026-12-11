@@ -33,11 +33,13 @@ from . import (
     jobs,
     live,
     logs,
+    mcp,
     pages,
     posting,
     providers,
     render,
     settings,
+    speech_api,
     sync_api,
     tasks,
     transcribe,
@@ -64,6 +66,8 @@ app = FastAPI(
 app.include_router(pages.router)
 app.include_router(providers.router)
 app.include_router(settings.router)
+app.include_router(speech_api.router)
+app.include_router(mcp.router)
 app.include_router(app_api.router)
 app.include_router(job_api.router)
 app.include_router(upload_api.router)
@@ -237,7 +241,9 @@ class Gate:
             if not _own_address(req.headers.get("host", "")):
                 return await deny(403, "Open RONB Clips by its own address.")
             if config.DESKTOP_TOKEN and not (
-                path.startswith(("/healthz", "/livez", "/readyz")) or (path.startswith("/oauth/") and path.endswith("/callback"))
+                path == "/mcp"  # an assistant, which shows its own key instead (mcp.py)
+                or path.startswith(("/healthz", "/livez", "/readyz"))
+                or (path.startswith("/oauth/") and path.endswith("/callback"))
             ):
                 # inside the desktop app: other programs and websites on this computer cannot use the server. The
                 # sign-in return from YouTube, Instagram or TikTok comes through the ordinary browser, so it is let in

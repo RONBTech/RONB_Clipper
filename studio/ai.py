@@ -361,6 +361,8 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None):
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
     how = PROVIDERS[provider()][2]
+    if provider() == "ollama":
+        return _ollama(model, prompt, schema, timeout)
     return {"gemini": _gemini, "openai": _openai, "anthropic": _anthropic}[how](model, prompt, schema, timeout)
 
 
@@ -523,6 +525,33 @@ def _openai(model, prompt, schema, timeout=None):
         raise AIError("The AI stopped mid-answer: it hit the length limit.")
     u = data.get("usage") or {}
     return _parse(choice.get("message", {}).get("content")), int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+
+
+def _ollama(model, prompt, schema, timeout=None):
+    """Ollama, asked in its own language rather than OpenAI's, for one reason: unless it is told how long the question
+    is, it quietly reads only the first few thousand words of it, and a long transcript would lose its end."""
+    asked = _wrapped(prompt, schema)
+    plain = sum(ch.isascii() for ch in asked)
+    room = plain / 3.5 + (len(asked) - plain) + 2048 + 512  # roughly its tokens: other scripts need about one a letter
+    room = min(32768, max(8192, 4096 * -(-int(room) // 4096)))
+    body = {
+        "model": model,
+        "messages": [{"role": "user", "content": asked}],
+        "stream": False,
+        "format": {"type": "object", "properties": {"items": _json_schema(schema)}, "required": ["items"]},
+        "options": {"temperature": 0.4, "num_ctx": room, "num_predict": 2048},
+    }
+    headers = {"Authorization": f"Bearer {key()}"} if key() else {}
+    r = httpx.post(base_url().removesuffix("/v1") + "/api/chat", json=body, headers=headers, timeout=timeout or 600)
+    if r.status_code == 404 and "model" not in r.text.lower():
+        return _openai(model, prompt, schema, timeout)  # something that only speaks like OpenAI, at Ollama's address
+    if r.status_code != 200:
+        _fail(r, model)
+    data = r.json()
+    if data.get("done_reason") == "length":
+        raise AIError("The AI stopped mid-answer: it hit the length limit.")
+    said = (data.get("message") or {}).get("content")
+    return _parse(said), int(data.get("prompt_eval_count") or 0), int(data.get("eval_count") or 0)
 
 
 def _anthropic(model, prompt, schema, timeout=None):

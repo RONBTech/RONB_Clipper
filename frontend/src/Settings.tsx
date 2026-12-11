@@ -15,6 +15,9 @@ import {ProgressBar} from "@astryxdesign/core/ProgressBar";
 import {Code} from "@astryxdesign/core/Code";
 import {useApp, send, api, taskResult} from "./store";
 import {Ic} from "./Ic";
+import {SpeechTab} from "./Speech";
+import {AssistantsTab} from "./Assistants";
+import {Command} from "./Command";
 
 const gb = (n: number) => `${Number(n).toLocaleString(undefined, {maximumFractionDigits: 1})} GB`;
 
@@ -29,12 +32,19 @@ function AiTab() {
   const test = async () => { try { await taskResult(await send("/api/ai/test")); app.say("The AI answered. All good.", "ok"); } catch (e: any) { app.say(`The AI did not answer: ${e.message}`, "bad"); } app.refreshStatus(); setK(await api("/api/ai")); };
   return (
     <Card padding={5}><VStack gap={4}>
-      <VStack gap={1}><Heading level={2}>AI</Heading><Text color="secondary">RONB Clips uses an AI model to pick the moments worth clipping and to write hooks, titles and captions. Use your own key from any of these services. You pay that service directly.</Text></VStack>
+      <VStack gap={1}><Heading level={2}>AI</Heading><Text color="secondary">RONB Clips uses an AI model to pick the moments worth clipping and to write hooks, titles and captions. Use your own key from any of these services, or a model on your own computer. Rather use Codex or Claude Code? They need no key here: <a className="inline-link" href="/settings/assistants" onClick={e => { e.preventDefault(); app.go("settings", "assistants"); }}>connect them instead</a>.</Text></VStack>
       <HStack gap={2} align="center">{k.ready ? <Badge variant="success" label="Ready" /> : <Badge variant="warning" label="Not set up" />}<Text color="secondary" size="sm">{k.ready ? `${k.label} · ${k.models[0] || ""}` : "Choose a service, paste your key and press Save and test."}</Text></HStack>
+      {prov === "ollama" && <VStack gap={2}><Text weight="semibold">A model on your own computer, free and private</Text>
+        <ol className="steps-list"><li>Install Ollama from <a className="inline-link" href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com</a>.</li><li>Run the line below in a terminal. It downloads a model (about 3 GB) that also reads Nepali.</li><li>Press <b>Find models</b>, choose it, then <b>Save and test</b>.</li></ol>
+        <Command text="ollama pull gemma3:4b" />
+        <Text color="secondary" size="sm">It needs about 8 GB of memory and is slower than an online service. A bigger model chooses better clips.</Text></VStack>}
+      {prov === "custom" && <VStack gap={2}><Text weight="semibold">Any service that speaks like OpenAI</Text>
+        <ol className="steps-list"><li>Find your service's address (its “base URL”). LM Studio on this computer: http://127.0.0.1:1234/v1</li><li>Paste the address, and its key if it has one.</li><li>Press <b>Find models</b>, choose one, then <b>Save and test</b>.</li></ol></VStack>}
+      {pv?.key_url && prov !== "ollama" && <Text color="secondary" size="sm">Get a key at <a className="inline-link" href={pv.key_url} target="_blank" rel="noopener">{pv.key_url.replace("https://", "")}</a></Text>}
       <div className="fields">
-        <Selector label="AI service" value={prov} options={k.providers.map((x: any) => ({value: x.id, label: x.label}))} onChange={v => setProv(v)} />
-        {pv?.needs_key !== false && <TextInput label="Key" type="password" value={key} onChange={setKey} placeholder={k.has_key ? "Saved. Paste a new one to replace it" : ""} autoComplete="off" />}
-        {pv?.custom_base !== false && <TextInput label="Address" description="Where the service answers. Only needed for a custom service." value={base} onChange={setBase} />}
+        <Selector label="AI service" value={prov} options={k.providers.map((x: any) => ({value: x.id, label: x.label}))} onChange={v => { setProv(v); setFound([]); if (v !== k.provider) { setBase(""); setModel(""); } else { setBase(k.base_url || ""); setModel((k.models || []).join(", ")); } }} />
+        {prov !== "ollama" && <TextInput label="Key" description={prov === "custom" ? "Leave it empty if your service doesn't need one." : undefined} type="password" value={key} onChange={setKey} placeholder={k.has_key && k.provider === prov ? "Saved. Paste a new one to replace it" : ""} autoComplete="off" />}
+        {(prov === "custom" || prov === "ollama" || base) && <TextInput label="Address" description={prov === "custom" ? "Where the service answers. It usually ends in /v1." : "Leave it empty for the usual one."} placeholder={prov === "custom" ? "http://127.0.0.1:1234/v1" : pv?.address} value={base} onChange={setBase} />}
         <VStack gap={1}><TextInput label="Model" description="A fast, inexpensive model is the right choice. Add a second one after a comma to fall back on." value={model} onChange={setModel} />
           <div><Button label="Find models" size="sm" clickAction={async () => { try { const r = await taskResult(await send("/api/ai/models", {provider: prov, base_url: base, key})); setFound(r.models || []); app.say(`Found ${(r.models || []).length} models`, "ok"); } catch (e: any) { app.say(e.message, "bad"); } }} /></div>
           {found.length > 0 && <HStack gap={1} wrap="wrap">{found.slice(0, 24).map(m => <Button key={m} label={m} size="sm" variant="ghost" onClick={() => setModel(m)} />)}</HStack>}
@@ -42,7 +52,7 @@ function AiTab() {
       </div>
       <HStack gap={2}>
         <Button label="Save and test" variant="primary" clickAction={async () => {
-          try { await send("/api/ai", {provider: prov, models: model, base_url: base, key: pv?.needs_key ? key : ""}, "PUT"); setKey(""); await test(); } catch (e: any) { app.say(e.message, "bad"); }
+          try { await send("/api/ai", {provider: prov, models: model, base_url: base, key: prov === "ollama" ? "" : key}, "PUT"); setKey(""); await test(); } catch (e: any) { app.say(e.message, "bad"); }
         }} />
         {k.ready && <Button label="Test again" clickAction={test} />}
       </HStack>
@@ -104,7 +114,7 @@ function AppsTab() {
             {accs.map(a => <HStack key={a.id} gap={2} align="center"><Badge variant="success" label="Connected" /><Text weight="semibold">{a.name}</Text><Text color="secondary" size="sm">{a.detail || ""}</Text><span className="grow" />
               <Button label="Disconnect" size="sm" variant="ghost" clickAction={async () => { if (!await app.confirm(`Disconnect ${a.name}?`, "Clips already posted stay where they are. Scheduled posts to this account are cancelled.", "Disconnect", true)) return; await api(`/api/accounts/${encodeURIComponent(a.id)}`, {method: "DELETE"}); app.say("Disconnected", "ok"); app.tick(); }} /></HStack>)}
             {open === pf && st && <VStack gap={3} className="appsetup">
-              <Text color="secondary" size="sm">To let people connect {name}, register this server once with <a href={g[0]} target="_blank" rel="noopener">{g[1]}</a>. It takes about five minutes.</Text>
+              <Text color="secondary" size="sm">To let people connect {name}, register this server once with <a className="inline-link" href={g[0]} target="_blank" rel="noopener">{g[1]}</a>. It takes about five minutes.</Text>
               <ol className="steps-list">{g[2].map((x, i) => <li key={i}>{x}</li>)}</ol>
               <HStack gap={2} align="center"><Code>{st.redirect}</Code><Button label="Copy" size="sm" icon={<Ic n="copy" />} onClick={() => { navigator.clipboard.writeText(st.redirect); app.say("Copied", "ok"); }} /></HStack>
               {!st.https && pf !== "youtube" && <Banner status="warning" title={`${name} only accepts https addresses.`} description="Put RONB Clips on a domain with https (or a tunnel) and set RONBCLIPS_PUBLIC_URL to it first." />}
@@ -121,13 +131,13 @@ function AppsTab() {
 
 export function SettingsPage() {
   const app = useApp();
-  const tab = ["ai", "apps", "storage"].includes(app.route.tab || "") ? app.route.tab! : "ai";
+  const tab = ["ai", "assistants", "speech", "apps", "storage"].includes(app.route.tab || "") ? app.route.tab! : "ai";
   return (
     <VStack gap={5} className="settings">
       <TabList value={tab} onChange={t => app.go("settings", t)}>
-        <Tab value="ai" label="AI" icon={<Ic n="bolt" />} /><Tab value="apps" label="Connected apps" icon={<Ic n="link" />} /><Tab value="storage" label="Storage" icon={<Ic n="folder" />} />
+        <Tab value="ai" label="AI" icon={<Ic n="bolt" />} /><Tab value="assistants" label="Codex & Claude Code" icon={<Ic n="plug" />} /><Tab value="speech" label="Speech" icon={<Ic n="chat" />} /><Tab value="apps" label="Connected apps" icon={<Ic n="link" />} /><Tab value="storage" label="Storage" icon={<Ic n="folder" />} />
       </TabList>
-      {tab === "ai" && <AiTab />}{tab === "apps" && <AppsTab />}{tab === "storage" && <StorageTab />}
+      {tab === "ai" && <AiTab />}{tab === "assistants" && <AssistantsTab />}{tab === "speech" && <SpeechTab />}{tab === "apps" && <AppsTab />}{tab === "storage" && <StorageTab />}
     </VStack>
   );
 }

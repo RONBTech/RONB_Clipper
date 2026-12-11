@@ -54,6 +54,8 @@ sequenceDiagram
 - `studio/server.py` assembles the app, applies request checks and starts workers.
 - `studio/*_api.py`, `studio/providers.py`, and `studio/settings.py` define HTTP routes and request models.
 - `studio/jobs.py`, `studio/transcribe.py`, `studio/brain.py`, and `studio/render.py` run the clipping pipeline.
+- `studio/speech.py` and `studio/whisper.py` write down English and Nepali videos (NepTrans v4) and run the speech models people add themselves; live streams use the faster `studio/transcribe.py`.
+- `studio/mcp.py` is the built-in MCP server that lets Codex and Claude Code use the app.
 - `studio/db.py` and `studio/migrations.py` define storage and schema changes.
 - `frontend/` is the React source (Astryx components). `npm run build` there writes the built app to `web/index.html` and `web/assets/`, which are committed so Node.js is only needed to change the screens.
 - `data/` is runtime state and is not source code.

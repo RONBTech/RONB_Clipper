@@ -26,9 +26,9 @@ shows a warning the first time. It is safe to continue if you downloaded the fil
 Mac says the app is "damaged", open Terminal and run `xattr -cr "/Applications/RONB Clips.app"`.
 
 Your videos, clips and settings are kept in the app's own folder (`%APPDATA%\RONB Clips` on Windows,
-`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model, so the first start downloads nothing.
+`~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model for live streams. Your first video downloads the more accurate one, once (about 1.6 GB).
 
-The app comes with a smaller, faster speech model than RONB Clips run from source: about 2.8 times as fast and a quarter
+For live streams the app comes with a smaller, faster speech model than RONB Clips run from source: about 2.8 times as fast and a quarter
 of the download, with slightly more wrong words (4.6% against 2.9% in our test). It is NVIDIA and Suno's Parakeet TDT-CTC 110M,
 used under the CC BY 4.0 licence. Like the larger one, it understands English only. To use the larger one instead, start the
 app with `RONBCLIPS_ASR_MODEL=sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8` set on your computer; it is downloaded once.

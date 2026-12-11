@@ -15,7 +15,7 @@ RONB Clips runs as three containers on one Linux server: the app, PostgreSQL, an
 2. `cp .env.example .env` and fill it in: the AI lines, `RONBCLIPS_DOMAIN`, `POSTGRES_PASSWORD`, and
    `COMPOSE_PROFILES=own-https` if the server is RONB Clips's alone. Put key files, if you use files, in `./secrets/`.
 3. `docker compose up -d --build`
-   The first start downloads the speech model (about 480 MB) and creates the database tables.
+   The first start downloads the live-stream speech model (about 480 MB; the first video then downloads the accurate one, about 1.6 GB) and creates the database tables.
 4. Open `https://your-domain`. RONB Clips opens directly into its local-owner dashboard.
 5. Open **Settings, AI** and add your AI key there (or put it in `.env`).
 
@@ -165,7 +165,8 @@ With the record proxied (orange cloud):
 
 ## Speech to text on a graphics card
 
-Optional. A second machine with an NVIDIA card can do most of the transcription much faster:
+Optional. A second machine with an NVIDIA card can do the transcription of live streams, and of English videos, much faster
+(with the fast model; Nepali stays on the main server):
 `deploy/gpu/docker-compose.yml` runs it, and `RONBCLIPS_ASR_URL` plus `RONBCLIPS_ASR_TOKEN` on the main server point
 at it. That compose file sets `RONBCLIPS_ASR_HOST=0.0.0.0` so the speech machine answers the app on another host;
 the worker listens only on localhost when run without it. Keep port 9000 on a private network, never on the internet.

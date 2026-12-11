@@ -5,7 +5,7 @@ import re
 from fastapi import APIRouter, HTTPException
 
 from . import api_common as common
-from . import auth, config, ctx, feedback, load, notices, render, tasks, updates, usage
+from . import auth, config, ctx, feedback, load, notices, render, speech, tasks, updates, usage
 from . import tools as _tools
 from .models import FeedbackInput, IdView, NoticesView, OkView, StatusView, TaskView
 
@@ -55,6 +55,8 @@ def status():
         "max_batch": config.MAX_ACTIVE_JOBS_PER_USER,
         "styles": {k: v["label"] for k, v in render.STYLES.items()},
         "layouts": render.LAYOUTS,
+        "languages": speech.choices(),
+        "language": speech.default(),
         "style_looks": {k: _look(v) for k, v in render.STYLES.items()},
     }
 

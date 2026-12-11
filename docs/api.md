@@ -22,6 +22,8 @@ OAuth routes only connect a destination account for posting; they do not create 
 | Uploads | `/api/upload` | Start and finish chunked browser uploads |
 | Creators and live | `/api/creators`, `/api/creators/{creator_id}/live` | Creator workspaces, channels and live recordings |
 | AI and usage | `/api/ai`, `/api/ai/test`, `/api/usage` | AI configuration, connectivity checks and token history |
+| Speech | `/api/speech`, `/api/speech/models` | Languages, and speech models people add |
+| Assistants | `/api/assistant`, `/mcp` | Turning on and connecting Codex or Claude Code. `/mcp` is the MCP server itself and needs its key |
 | Posting | `/api/posts`, `/api/accounts` | Queue posts and manage connected destinations |
 | Settings | `/api/settings`, `/api/apps` | Local settings and OAuth app configuration |
 | OAuth callbacks | `/oauth/{provider}/callback` | Finish a provider's authorization flow |

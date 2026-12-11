@@ -18,7 +18,7 @@ try:  # imported as scripts.backup by the tests, or run directly from the script
 except ImportError:
     import pg_tools  # type: ignore[no-redef]
 
-SKIP = {"models", "tmp"}  # re-downloaded or thrown away on the next start
+SKIP = {"models", "speech-models", "tmp"}  # re-downloaded or thrown away on the next start
 # Plain SQL keeps the database.sql file readable. Clean statements make a restore into a freshly recreated database
 # deterministic; --if-exists keeps notices out of the log when the object is not there. No owner or privileges means
 # the dump can be put back under a different role.

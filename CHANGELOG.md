@@ -6,16 +6,24 @@ Changes are recorded here for each release. Version entries follow Semantic Vers
 
 ### Added
 
+- Nepali speech: choose Nepali when adding a video.
+- Hindi and other languages: add a speech model of your own under Settings, Speech (any Whisper model in the faster-whisper format, from Hugging Face or a folder).
+- Codex and Claude Code can use RONB Clips through a built-in MCP server: ask for clips there, and they get made here, with no AI key. Off until you turn it on under Settings, Codex & Claude Code. It cannot post or delete.
+- Instructions for Ollama, OpenAI-compatible services and speech models, in the settings and in `docs/`.
 - A Linux desktop app (AppImage).
 - `scripts/setup_gpu_speech.py`: speech to text on an NVIDIA graphics card, for RONB Clips run from source. It checks that the card really works before switching over, and `--off` goes back.
 
 ### Changed
 
+- Videos and uploads, in English too, are now written down by NepTrans v4, which downloads once (about 1.6 GB) with the first video. It is slower than before without a graphics card. Live streams keep the fast English model.
 - Desktop app: rebuilt with Tauri instead of Electron. It starts faster and the download is much smaller. On Windows, uninstall the old version first; videos, clips and settings are kept. There is no Windows `.zip` any more.
-- Desktop app: a smaller speech model that is about 2.8 times as fast, with slightly more wrong words (4.6% against 2.9% in our test). RONB Clips run from source keeps the larger one.
+- Desktop app: a smaller speech model for live streams that is about 2.8 times as fast, with slightly more wrong words (4.6% against 2.9% in our test). RONB Clips run from source keeps the larger one.
 
 ### Fixed
 
+- Roman Nepali captions are spelled the way people type them (garera, matra, chhaina, phoneko).
+- Ollama now reads the whole transcript. Before, it silently left out the end of a long one.
+- An OpenAI-compatible service that needs a key can be set up from the settings page.
 - Videos were never transcribed, so no clips were found in a video that has no YouTube transcript (all uploads, Twitch and Kick).
 - One broken video no longer switches off the graphics card for every clip after it.
 - Linux desktop app: ffmpeg no longer trips over the app's own libraries, so the graphics card can be used.

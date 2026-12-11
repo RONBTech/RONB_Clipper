@@ -121,6 +121,7 @@ export function Composer({hero}: {hero?: boolean}) {
   useEffect(() => { setUrl(""); setO({}); setWho(""); }, [key]);
   const opt = (k: string, d: any) => o[k] ?? d;
   const maxBatch = status.max_batch || 5;
+  const languages: any[] = status.languages || [], language = languages.some(l => l.id === o.language) ? o.language : status.language;
   const used = () => A.files.length + A.links.filter(l => l.state !== "bad").length;
   const canGo = () => !A.busy && (A.files.length > 0 || A.links.some(l => l.state === "ok"));
   const target = () => creator?.id || who || "";
@@ -173,6 +174,7 @@ export function Composer({hero}: {hero?: boolean}) {
   const jobOptions = () => {
     const r: any = {max_clips: opt("max", creator?.max_clips ?? 6), min_len: opt("min", creator?.min_len ?? 15), max_len: opt("maxlen", creator?.max_len ?? 60),
       captions: opt("captions", creator?.captions !== false), style: opt("style", creator?.style ?? "bounce"), layout: opt("layout", creator?.layout ?? "blur"), quality: opt("quality", 720)};
+    if (language) r.language = language;
     if (o.from != null) r.range_start = o.from * 60;
     if (o.to != null) r.range_end = o.to * 60;
     return r;
@@ -252,11 +254,14 @@ export function Composer({hero}: {hero?: boolean}) {
           <Selector label="File under creator" isLabelHidden variant="secondary" value={who || "none"} startIcon={<Ic n="user" />}
             options={[{value: "none", label: "No creator"}, ...creators.map(c => ({value: c.id, label: c.name}))]} onChange={v => setWho(!v || v === "none" ? "" : v)} width={170} />
         )}
+        {languages.length > 0 && <Selector label="Language spoken in the video" isLabelHidden variant="secondary" value={language} startIcon={<Ic n="chat" />}
+          options={languages.map(l => ({value: l.id, label: l.label}))} onChange={v => setO({...o, language: v})} width={170} />}
         <Button label="Options" icon={<Ic n="sliders" />} variant={open ? "primary" : "secondary"} onClick={() => setOpen(!open)} />
         <span className="grow" />
         <Text color="secondary" size="sm" className="hint">or drop a video file here</Text>
         <Button type="submit" label={A.busy ? "Sending…" : A.queued ? "Finding video…" : `Make clips${ready > 1 ? ` (${ready})` : ""}`} variant="primary" icon={<Ic n={A.busy ? "up" : A.queued ? "clock" : "scissors"} />} isLoading={A.busy || A.queued} />
       </HStack>
+      {languages.some(l => l.id === language && !l.ready) && <Text color="secondary" size="sm">This language needs a one-time download first. It starts with your video, or get it now in Settings, Speech.</Text>}
       {open && (
         <VStack gap={4} padding={4} className="opts">
           <HStack gap={4} wrap="wrap">

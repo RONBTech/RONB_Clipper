@@ -1,4 +1,5 @@
-"""Speech to text with word timestamps, using Parakeet 0.6b through sherpa-onnx.
+"""The fast speech to text, for live streams (English only), using Parakeet through sherpa-onnx. Videos that are not live
+use the slower, more accurate model in whisper.py; speech.py decides.
 
 It runs in one of two places. On this machine's processors (the default), or, when RONBCLIPS_ASR_URL is set, on a
 separate machine with a graphics card (studio/asr_worker.py), which does the same work many times faster. If that

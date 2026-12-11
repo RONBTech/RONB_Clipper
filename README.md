@@ -63,7 +63,8 @@ Start the server:
 python -m studio.server
 ```
 
-The first start downloads the speech model by itself (about 480 MB, once).
+The first start downloads the live-stream speech model by itself (about 480 MB, once), and your first video the more accurate
+one (about 1.6 GB, once).
 
 Have an NVIDIA graphics card? `python scripts/setup_gpu_speech.py` moves speech to text onto it (Windows or Linux,
 downloads about 3 GB once). It checks that the card works first; `--off` goes back. Making the clips uses your graphics
@@ -94,8 +95,11 @@ RONBCLIPS_AI_KEY=your-key-here
 | `groq` | Groq | https://console.groq.com/keys |
 | `openrouter` | OpenRouter (many models, one key) | https://openrouter.ai/keys |
 | `anthropic` | Claude | https://console.anthropic.com |
-| `ollama` | A model on your own machine, no key | https://ollama.com |
-| `custom` | Any OpenAI-compatible address: also set `RONBCLIPS_AI_BASE_URL` | |
+| `ollama` | A model on your own machine, no key ([how](docs/ai.md#ollama)) | https://ollama.com |
+| `custom` | Any OpenAI-compatible address: also set `RONBCLIPS_AI_BASE_URL` ([how](docs/ai.md#an-openai-compatible-service)) | |
+
+**Codex or Claude Code** can do the thinking instead, with no key at all: you ask for clips there, and they get made
+here. Turn it on under **Settings, Codex & Claude Code**. See [Codex and Claude Code](docs/ai.md#codex-and-claude-code).
 
 - `RONBCLIPS_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the
   service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
@@ -103,6 +107,12 @@ RONBCLIPS_AI_KEY=your-key-here
 - You pay the AI service directly for what you use. The **AI usage** page in the app shows how many requests and
   tokens each video took.
 - Speech to text does not use the AI service. It runs on your own machine, so audio never leaves it.
+
+## Languages
+
+English and Nepali are built in. Choose the language next to **Upload video** when you add a video, or set the usual
+one under **Settings, Speech**. Live streams are English only. For Hindi or any other language
+you add a model of your own there. See [Languages and speech models](docs/languages.md).
 
 ## Settings
 
@@ -128,7 +138,7 @@ Everything is set through environment variables, normally in a `.env` file next 
 | `tests/` | Tests that run against a throwaway copy of the app |
 | `deploy/`, `Dockerfile`, `docker-compose.yml` | One-server deployment with PostgreSQL and automatic HTTPS |
 
-Video work is done with `ffmpeg` and `yt-dlp`. Speech is transcribed with `sherpa-onnx` and the Parakeet model.
+Video work is done with `ffmpeg` and `yt-dlp`. Speech in videos is transcribed with CTranslate2 and NepTrans v4, a Whisper model (English and Nepali), and in live streams with `sherpa-onnx` and the faster Parakeet model.
 Data is kept for the local owner: usage in the database (SQLite on your own computer, PostgreSQL on a server),
 with videos and clips in the local owner's folder. [AGENTS.md](AGENTS.md) is a short map of the code for contributors and AI coding
 assistants.
@@ -137,6 +147,8 @@ assistants.
 
 - [Architecture and request flow](docs/architecture.md)
 - [Generated API reference](docs/api.md)
+- [Choosing the AI: Ollama, OpenAI-compatible services, Codex and Claude Code](docs/ai.md)
+- [Languages and speech models](docs/languages.md)
 - [Troubleshooting](docs/troubleshooting.md)
 - [Upgrading and database migrations](docs/upgrading.md)
 - [Contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md)

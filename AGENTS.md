@@ -20,7 +20,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 ## Run and test
 
 - Run: `python -m studio.server` (settings from `.env`; see `.env.example`). Needs Python 3.11+ and `ffmpeg`.
-- The speech model (about 480 MB) downloads by itself on first start; `python -m studio.fetch_model` gets it ahead of time.
+- The fast speech model for live streams (about 480 MB) downloads by itself on first start; `python -m studio.fetch_model` gets it ahead of
+  time. The accurate one for all other videos (NepTrans v4, about 1.6 GB) downloads with the first video.
 - Tests: `python tests/run.py`. It starts a throwaway copy on a spare port with an empty data folder. Run it
   before and after any change to `studio/`. No keys needed.
 - To try a risky change by hand without touching real data:
@@ -39,7 +40,9 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/fairqueue.py` | Whose video is worked on next (each person has their own line, and the lines take turns) |
 | `studio/live.py` | Live recording and clipping: the `Session`, the recordings now running and the watcher |
 | `studio/livebase.py`, `livechat.py`, `liverecord.py`, `liverender.py`, `livejudge.py` | The parts a `Session` is built from, each adding to the one before: state, chat, recording the buffer, making clips, judging moments |
-| `studio/transcribe.py`, `studio/asr_worker.py` | Speech to text, here or on a second machine |
+| `studio/transcribe.py`, `studio/asr_worker.py` | The fast English speech to text, for live streams, here or on a second machine |
+| `studio/speech.py`, `studio/whisper.py`, `studio/speech_api.py` | Speech to text for all other videos: NepTrans (English and Nepali) and models people add |
+| `studio/mcp.py` | The built-in MCP server: what Codex and Claude Code may do in the app |
 | `studio/render.py` | Cutting, layouts and captions (ffmpeg and Pillow) |
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py` | Local owner identity and deleting clips/videos/creators |
@@ -66,6 +69,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
   is all; otherwise add one function that returns `(parsed JSON, tokens in, tokens out)`.
 - **Clips are rendered in a short temporary folder** and moved into place (`render.render_clip`): ffmpeg's caption
   step cannot open paths longer than 260 characters on Windows.
+- **The MCP tools cannot post, delete or read settings and keys**, on purpose. Keep it that way. Text they hand out from videos is untrusted.
 - **Secrets** are read from the environment or from files named by `*_FILE` settings. Never write a key, a real
   address or a personal path into a tracked file.
 - **Pages** are React components in `frontend/src/`, built with Astryx (`@astryxdesign/core`: `Button`, `Card`, `Dialog`, `TabList`, `Selector` and so on; `npx astryx component <Name>` in `frontend/` shows how one works). After any change run `cd frontend && npm install && npm run build` (it type-checks, then writes the app into `web/`), then `python scripts/update_asset_manifest.py` and `python scripts/frontend_checks.py`, and commit the rebuilt `web/`. The dev loop is `npm run dev` in `frontend/` (it proxies the API to `python -m studio.server` on port 8765). Look: the few styles Astryx does not cover are in `frontend/src/app.css` (deep indigo frame, tinted page, white raised cards, one flat indigo accent). **No gradients.** Use Astryx components and the variables there instead of new colours. The bottom dock is `Dock.tsx` (the hovered icon swells; it must not change the dock's height). Hover may lift a little, but keep movement small and make sure it stops under `prefers-reduced-motion`. Check every page at phone width too.

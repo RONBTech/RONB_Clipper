@@ -43,7 +43,7 @@ export default function App() {
   const titles: Record<string, [string, string]> = {
     overview: ["Home", `${greeting()}. ${creators.length} creator${creators.length === 1 ? "" : "s"}${creators.some(c => c.live_job) ? `, ${creators.filter(c => c.live_job).length} recording now` : ""}.`],
     library: ["All videos", "Every video and recording, across all creators."],
-    settings: ["Settings", "Your AI key and connected apps."],
+    settings: ["Settings", "AI, languages and connected apps."],
     usage: ["AI usage", "What the AI has been used for."],
   };
   const [title, sub] = creator ? [creator.name, ""] : titles[route.view] || ["", ""];
@@ -65,7 +65,7 @@ export default function App() {
         description={up.restart ? "Close RONB Clips and start it again to use it." : undefined}
         endContent={<HStack gap={2}><Button label={up.restart ? "What's new" : "How to update"} size="sm" variant="primary" onClick={app.openUpdate} /><Button label="Later" size="sm" variant="ghost" onClick={() => { try { localStorage.setItem("ronbclips_update_seen", up.latest || ""); } catch { /* no storage */ } app.refreshStatus(); }} /></HStack>} />
     : ai && ai.ready === false && route.view !== "usage" && route.view !== "settings"
-    ? <Banner status="info" title="Add your AI key to let the AI pick clips and write titles." description="Until then, clips are picked by loudness." endContent={<Button label="Add AI key" size="sm" variant="primary" icon={<Ic n="plus" />} onClick={() => app.go("settings", "ai")} />} />
+    ? <Banner status="info" title="Add your AI key to let the AI pick clips and write titles." description="Until then, clips are picked by loudness. Codex or Claude Code can pick them too, with no key: see Settings." endContent={<Button label="Add AI key" size="sm" variant="primary" icon={<Ic n="plus" />} onClick={() => app.go("settings", "ai")} />} />
     : null;
 
   return (

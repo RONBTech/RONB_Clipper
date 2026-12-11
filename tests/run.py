@@ -142,6 +142,8 @@ def main() -> int:
             ("accounts-off permissions", ["tests/test_permissions.py"]),
             ("real PostgreSQL database", ["tests/test_postgres.py"]),
             ("Hindi, Urdu and Nepali captions in Roman letters", ["tests/test_roman.py"]),
+            ("Nepali and other languages", ["tests/test_speech.py"]),
+            ("Codex and Claude Code connections", ["tests/test_mcp.py"]),
             ("turning captions off and back on", ["tests/test_captions.py"]),
             ("the new-version notice", ["tests/test_updates.py"]),
             ("no limits by default", ["tests/test_limits.py"]),

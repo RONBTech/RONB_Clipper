@@ -64,7 +64,7 @@ export function pathFor(v: string, tab?: string | null) {
 export function fromPath(path: string): Route {
   const m = path.match(/^\/creators\/([^/]+)(?:\/(setup|activity|clips))?\/?$/);
   if (m) return {view: "c:" + decodeURIComponent(m[1]), tab: m[2] || "clips"};
-  const st = path.match(/^\/settings(?:\/(ai|apps|storage))?\/?$/);
+  const st = path.match(/^\/settings(?:\/(ai|assistants|speech|apps|storage))?\/?$/);
   if (st) return {view: "settings", tab: st[1] || "ai"};
   const k = Object.keys(ROUTES).find(x => ROUTES[x] && path.replace(/\/$/, "") === "/" + ROUTES[x]);
   return {view: k || "overview", tab: "clips"};

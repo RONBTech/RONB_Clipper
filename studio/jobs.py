@@ -15,7 +15,25 @@ from pathlib import Path
 
 import numpy as np
 
-from . import brain, config, creators, ctx, facecam, games, hashtags, load, logs, media, quality, render, roman, safe, transcribe, usage
+from . import (
+    brain,
+    config,
+    creators,
+    ctx,
+    facecam,
+    games,
+    hashtags,
+    load,
+    logs,
+    media,
+    quality,
+    render,
+    roman,
+    safe,
+    speech,
+    transcribe,
+    usage,
+)
 from .fairqueue import FairQueue as _FairQueue
 from .models import Clip, Job
 
@@ -51,6 +69,8 @@ DEFAULTS = {
     "range_start": None,
     "range_end": None,
     "captions": True,
+    "language": "",  # the language spoken: "en", "ne", "auto" or the id of a speech model somebody added ("" = the usual one)
+    "pick": "",  # "me" = only write the transcript; the clips are chosen by hand afterwards (or by an assistant, see mcp.py)
 }
 
 
@@ -75,6 +95,11 @@ def clean_options(options) -> dict:
             v = v if v in render.STYLES else DEFAULTS["style"]
         elif k == "layout":
             v = v if v in render.LAYOUTS else DEFAULTS["layout"]
+        elif k == "language":
+            if not speech.known(v):
+                raise ValueError("That language isn't set up. Choose one from the list, or add it under Settings, Speech.")
+        elif k == "pick":
+            v = "me" if v == "me" else ""
         else:  # range_start, range_end: seconds into the video
             v = float(v)
             if not math.isfinite(v) or v < 0:
@@ -424,6 +449,80 @@ def request_render(jid, cid, changes: dict):
     _q.put(("clip", jid, cid))
 
 
+def add_clip(jid: str, start, end, **details) -> Clip:
+    """Make a clip of a chosen part of a finished video. `details` may hold hook, title, description, hashtags, style,
+    layout and captions. Anything wrong raises ValueError with a plain message."""
+    job = _jobs[jid]
+    if job["kind"] == "live":
+        raise ValueError("Clips from a live recording are made in the app, while it is recording.")
+    if job["status"] in ("queued", "running"):
+        raise ValueError("This video is still being worked on. Wait until it is done.")
+    start, end = round(float(start), 2), round(float(end), 2)
+    if not (math.isfinite(start) and math.isfinite(end)) or start < 0:
+        raise ValueError("Those times aren't valid.")
+    if job.get("duration"):
+        end = min(end, round(job["duration"], 2))
+    for w in read_words(job):  # never start or stop in the middle of a word
+        if w["s"] < start < w["e"]:
+            start = w["s"]
+        if w["s"] < end < w["e"]:
+            end = w["e"]
+    if not 3 <= end - start <= 180:
+        raise ValueError("A clip can be 3 to 180 seconds long.")
+    if len(job["clips"]) >= 60:
+        raise ValueError("This video has 60 clips already. Delete some first.")
+    o = job["options"]
+    look = clean_options({k: details[k] for k in ("style", "layout", "captions") if details.get(k) is not None})
+    with _lock:
+        n = max([int(m.group(1)) for c in job["clips"] if (m := re.fullmatch(r"clip(\d+)", c["id"]))], default=0) + 1
+        clip = Clip.model_validate(
+            {
+                "id": f"clip{n:02d}",
+                "start": start,
+                "end": end,
+                "score": 0,  # chosen by hand: never posted without somebody pressing Post
+                "category": "other",
+                "hook": str(details.get("hook") or "")[:60],
+                "title": str(details.get("title") or "")[:100],
+                "description": str(details.get("description") or "")[:2000],
+                "hashtags": clean_hashtags(details.get("hashtags") or []),
+                "style": look.get("style", o["style"]),
+                "layout": look.get("layout", o["layout"]),
+                "captions": look.get("captions", o.get("captions", True)),
+                "status": "queued",
+                "version": 0,
+            }
+        )
+        hashtags.apply(clip, read_words(job), job["title"], job["uploader"], job.get("game") or None)
+        job["clips"].append(clip)
+    save(job)
+    _q.put(("clip", jid, clip["id"]))
+    return clip
+
+
+def set_captions(jid: str, cid: str, lines: list):
+    """Put these words on a clip instead of the ones that were heard, and make the clip again. `lines` is
+    [{"start", "end", "text"}] in seconds of the video; each line's words are spread over its own time."""
+    job = _jobs[jid]
+    clip = next(c for c in job["clips"] if c["id"] == cid)
+    words = []
+    for line in lines:
+        s, e = float(line["start"]), float(line["end"])
+        text = brain._CTRL.sub(" ", str(line.get("text") or "")).strip()[:400]
+        if not (math.isfinite(s) and math.isfinite(e)) or e <= s or e < clip["start"] - 1 or s > clip["end"] + 1:
+            raise ValueError("Each caption line needs a start and an end inside the clip, in seconds of the whole video.")
+        words += brain._spread(text, s, e)
+    if not words:
+        raise ValueError("Give at least one caption line with some words in it.")
+    words.sort(key=lambda w: w["s"])
+    clip.update(
+        fixed_words=roman.words(words, job.get("lang") or ""),
+        fixed_for=[round(clip["start"], 2), round(clip["end"], 2), "en2"],
+        captions=True,
+    )
+    request_render(jid, cid, {})
+
+
 def clean_hashtags(v) -> list:
     """Convert typed hashtags or a list from the page into plain words, with a safe limit."""
     if isinstance(v, str):
@@ -706,7 +805,14 @@ def _finish_job(job, model, tokens, notes, t0):
         "log": notes[-5:],
         "note": "The AI was unavailable, so clips were picked by loudness only." if clips and not model else "",
     }
-    stage = "Done" if clips else "Done, but nothing clip-worthy was found"
+    by_hand = job["options"].get("pick") == "me"
+    stage = (
+        "The transcript is ready. Ask Codex or Claude Code for clips."
+        if by_hand
+        else "Done"
+        if clips
+        else "Done, but nothing clip-worthy was found"
+    )
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
     try:
         from . import notices
@@ -715,7 +821,11 @@ def _finish_job(job, model, tokens, notes, t0):
         notices.add(
             job.get("user"),
             "clips",
-            f"{len(clips)} clip{'s' if len(clips) != 1 else ''} ready" if clips else "Nothing clip-worthy found",
+            f"{len(clips)} clip{'s' if len(clips) != 1 else ''} ready"
+            if clips
+            else "Transcript ready"
+            if by_hand
+            else "Nothing clip-worthy found",
             name,
             f"/creators/{job['creator']}" if job.get("creator") else "/videos",
         )
@@ -741,12 +851,10 @@ def _run_job(job):
         _set(job, status="running", stage="Picking up where it stopped", error=None)
     else:
         _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
-    if not transcribe.model_ready() and not transcribe.REMOTE:
-        from . import fetch_model
-
-        _set(job, stage="Getting the speech model (one time, about 480 MB)")
-        fetch_model.ensure()
-        _set(job, stage="Getting the audio")
+    by_hand = o.get("pick") == "me"  # only the transcript is wanted now
+    language = speech.pick(o.get("language"))
+    speech.get_ready(language, lambda text: _set(job, stage=text))
+    _set(job, stage="Getting the audio")
     fetch = ThreadPoolExecutor(1)
     video = None
     if src["type"] == "url":
@@ -822,15 +930,12 @@ def _run_job(job):
         began[clip["id"]] = time.time()
         if src["type"] == "url" and (pieces or not whole_video()):
             _fetch_piece(job, clip, audio)
-        if clip["status"] != "error" and clip.get("captions", True) and yt and yt[1].lower().startswith("en"):
+        if clip["status"] != "error" and clip.get("captions", True) and yt and (again := speech.writer_again(language, yt[1])):
             # The clip was found with YouTube's transcript. What is shown on screen comes from our own model,
             # run on just this clip: full punctuation, nothing blanked out, timings to the word.
             a0, b0 = max(lo, int((clip["start"] - 1.5) * 16000)), min(hi, int((clip["end"] + 1.5) * 16000))
             try:
-                tw = [
-                    dict(w, s=round(w["s"] + a0 / 16000, 2), e=round(w["e"] + a0 / 16000, 2))
-                    for w in transcribe.transcribe(np.asarray(audio[a0:b0]))
-                ]
+                tw = [dict(w, s=round(w["s"] + a0 / 16000, 2), e=round(w["e"] + a0 / 16000, 2)) for w in again(np.asarray(audio[a0:b0]))]
             except Exception:  # noqa: BLE001 - the clip is still made, with YouTube's words
                 tw = []
             if len(tw) >= 3:
@@ -852,10 +957,19 @@ def _run_job(job):
             yt = media.youtube_words(src["url"])
         except Exception:  # noqa: BLE001 - no transcript to borrow: ours is written as usual
             yt = None
-        if yt and not _covers(yt[0], lo / 16000, hi / 16000):
+        if yt and not (_covers(yt[0], lo / 16000, hi / 16000) and speech.matches(language, yt[1])):
             yt = None
         job["transcript_from"] = "youtube" if yt else "own"
         job["lang"] = yt[1] if yt else ""  # the language spoken, when YouTube says (decides the captions)
+    if not yt:
+        if language == "auto":
+            _set(job, stage="Working out the language")
+            language = speech.work_out(audio[lo:hi])
+        if speech.lang_of(language) != "en":
+            job["lang"] = speech.lang_of(language)
+        write = speech.writer(language)
+    else:
+        write = transcribe.transcribe
     if resuming:
         words = read_words(job)
         done_blocks = min(int(job.get("done_blocks", 0)), len(blocks)) if words else 0
@@ -884,7 +998,7 @@ def _run_job(job):
                     last[0] = p
                     _set(job, progress=max(job["progress"], 0.14 + 0.78 * ((a_ - lo) + p * (b_ - a_)) / max(1, hi - lo)))
 
-            heard[i] = ahead.submit(ctx.bind(transcribe.transcribe), audio[a_:b_], tp)
+            heard[i] = ahead.submit(ctx.bind(write), audio[a_:b_], tp)
 
     for bi, (a, b) in enumerate(blocks):
         if bi < done_blocks:
@@ -903,6 +1017,11 @@ def _run_job(job):
         _set(job, progress=max(job["progress"], 0.14 + 0.78 * (b - lo) / max(1, hi - lo)))
         words += [dict(w, s=round(w["s"] + shift, 2), e=round(w["e"] + shift, 2)) for w in bw]
         write_words(job, words)
+        if by_hand:
+            job["done_blocks"] = bi + 1
+            _set(job, word_count=len(words))
+            save(job)
+            continue
         _set(job, stage="Finding the best moments" + where, word_count=len(words))
         left = int(o["max_clips"]) - len(job["clips"])
         if left <= 0 or len(bw) < 8:
@@ -956,6 +1075,9 @@ def _run_job(job):
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
         job["done_blocks"] = bi + 1  # a restart from here on carries on with the next part
         save(job)
+    if by_hand and src["type"] == "url" and not pieces:
+        _set(job, stage="Getting the video", progress=max(job["progress"], 0.92))
+        whole_video()  # kept here, ready for the clips that will be asked for
     if futures:
         _set(job, stage="Finishing the clips", progress=max(job["progress"], 0.92))
     _wait_for_clips(job, futures, began, renders._max_workers)

@@ -20,6 +20,19 @@ Keep the checkout path short, such as `C:\ronbclips`. Windows and some native sp
 - Check free disk space. The source, temporary render and finished clips need room in the configured data folder.
 - If transcription is slow, reduce concurrent work or configure a separate ASR worker; see `deploy/gpu/` and `.env.example`.
 
+## Writing the transcript is slow, or fails
+
+Videos that are not live use a big, accurate speech model. On a processor a 10 minute video takes about 7 minutes in
+English and 20 in Nepali, and it needs about 3 GB of free memory. An NVIDIA card with 4 GB or more makes it about five times as fast: run
+`python scripts/setup_gpu_speech.py` (RONB Clips run from source). If the card runs out of memory, RONB Clips carries on with the processor
+by itself. `RONBCLIPS_WHISPER_DEVICE=cpu` in `.env` keeps it off the card. See [languages.md](languages.md).
+
+## Codex or Claude Code cannot use RONB Clips
+
+- RONB Clips has to be open. Then look in **Settings, Codex & Claude Code**: it says whether an assistant has used it.
+- "The key is wrong or old": it was turned off and on again. Connect again.
+- "Cannot connect": the address changed, usually because two copies of RONB Clips were open. Close both, open one, connect again.
+
 ## The dashboard cannot reach the server
 
 Open the address printed at startup. `RONBCLIPS_HOST` defaults to `127.0.0.1`; use a reverse proxy for remote access and set `RONBCLIPS_PUBLIC_URL` to the public HTTPS address. When proxying, trust only the known proxy addresses and headers (`RONBCLIPS_TRUST_PROXY`, `RONBCLIPS_PROXY_IPS`, and `RONBCLIPS_CLIENT_IP_HEADER`).

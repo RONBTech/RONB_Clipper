@@ -198,6 +198,69 @@ class UploadOptions(BaseModel):
     range_start: float | None = None
     range_end: float | None = None
     captions: bool | None = None
+    language: str | None = None
+    pick: str | None = None
+
+
+class SpeechDefaultInput(BaseModel):
+    default: str = ""
+
+
+class SpeechModelInput(BaseModel):
+    """A speech model of one's own: a name on Hugging Face, or a folder on this computer."""
+
+    lang: str = ""
+    source: str = Field(default="", max_length=500)
+    name: str = Field(default="", max_length=120)
+
+
+class SpeechChoiceView(BaseModel):
+    id: str
+    label: str
+    lang: str = ""
+    ready: bool = False
+
+
+class SpeechModelView(BaseModel):
+    id: str
+    lang: str
+    language: str
+    name: str
+    source: str = ""
+    gb: float = 0
+    ready: bool = False
+    doing: bool = False
+    percent: int = 0
+    error: str = ""
+
+
+class SpeechView(BaseModel):
+    default: str
+    choices: list[SpeechChoiceView]
+    builtin: SpeechModelView
+    models: list[SpeechModelView]
+    languages: list[dict[str, str]]
+    suggested: list[dict[str, Any]]
+    card: bool = False
+
+
+class AssistantInput(BaseModel):
+    on: bool = False
+
+
+class AssistantView(BaseModel):
+    """What the page needs to connect Codex or Claude Code (see mcp.py)."""
+
+    on: bool = False
+    address: str = ""
+    key: str = ""
+    claude: str = ""
+    codex: str = ""
+    codex_file: str = ""
+    has_claude: bool = False
+    has_codex: bool = False
+    seen: str = ""
+    seen_at: float = 0
 
 
 class AppInput(BaseModel):
@@ -491,6 +554,8 @@ class StatusView(BaseModel):
     styles: dict[str, str] = Field(default_factory=dict)
     layouts: dict[str, str] = Field(default_factory=dict)
     style_looks: dict[str, dict] = Field(default_factory=dict)
+    languages: list[SpeechChoiceView] = Field(default_factory=list)
+    language: str = "en"
 
 
 class ModelsView(BaseModel):
