@@ -41,6 +41,7 @@ for name in tools.NEEDED:
 os.environ["PATH"] = tempfile.mkdtemp(prefix="pc-empty-")  # a PATH with no ffmpeg on it
 real_places = tools._places
 tools._places = lambda: []
+real_full, tools.FULL = tools.FULL, ()  # a Mac running these tests may really have ffmpeg-full
 check("with ffmpeg nowhere, both programs are reported missing", tools.setup(), ["ffmpeg", "ffprobe"])
 err = FileNotFoundError(2, "The system cannot find the file specified")
 check("the bare Windows error becomes what to do about it", "ffmpeg" in safe.friendly(err) and "install" in safe.friendly(err), True)
@@ -59,6 +60,23 @@ os.environ["RONBCLIPS_FFMPEG_DIR"] = hidden
 tools._places = real_places
 check("RONBCLIPS_FFMPEG_DIR is looked in first", tools._places()[0], Path(hidden))
 tools.setup()
+
+# a Mac with Homebrew's plain ffmpeg on the PATH and ffmpeg-full beside it (a pretend Mac: not run on Windows)
+if os.name != "nt":
+    real_platform, sys.platform = sys.platform, "darwin"
+    plain, full = tempfile.mkdtemp(prefix="pc-plain-"), tempfile.mkdtemp(prefix="pc-full-")
+    for name in tools.NEEDED:
+        shutil.copy2(Path(hidden) / name, Path(full) / name)
+    tools.FULL, os.environ["RONBCLIPS_FFMPEG_DIR"], os.environ["PATH"] = (Path(full),), "", plain
+    tools.setup()
+    tools.setup()
+    check("on a Mac the ffmpeg that can draw captions goes first, once", os.environ["PATH"].split(os.pathsep), [full, plain])
+    os.environ["RONBCLIPS_FFMPEG_DIR"], os.environ["PATH"] = hidden, plain
+    tools.setup()
+    check("unless a folder was chosen, as the desktop app does", os.environ["PATH"].split(os.pathsep), [hidden, plain])
+    sys.platform = real_platform
+tools.FULL, os.environ["PATH"] = real_full, real_path
+os.environ.pop("RONBCLIPS_FFMPEG_DIR", None)
 
 # ---- the speech model
 d = config.ASR_MODEL_DIR

@@ -23,9 +23,18 @@ creator's live stream and clip the highlights while the stream is still running.
 - **Your own AI.** Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or anything that
   speaks the OpenAI chat format. No key at all also works: clips are then picked by loudness.
 
-## Quick start
+## Get the app
 
-You need Python 3.11 or newer and `ffmpeg`. On Windows: `winget install Gyan.FFmpeg`. On a Mac: `brew install ffmpeg`.
+For Windows, Mac and Linux there is a ready app: download it from the
+[Releases page](https://github.com/RONBTech/RONB_Clipper/releases). On a Mac take the `.dmg` for your chip: `arm64` for
+Apple chips (M1 or newer), `x86_64` for Intel. The apps are free and not signed, so your computer warns you the first
+time: see [how to open it](docs/desktop.md#installing-it). To build the app yourself instead, see
+[Building it yourself](docs/desktop.md#building-it-yourself).
+
+## Quick start (run from source)
+
+You need Python 3.11 or newer and `ffmpeg`. On Windows: `winget install Gyan.FFmpeg`. On a Mac: `brew install ffmpeg-full`
+(Homebrew's plain `ffmpeg` cannot draw captions).
 On Linux: `sudo apt install ffmpeg`. RONB Clips finds it by itself and tells you in the dashboard if it is missing.
 
 Put RONB Clips in a short folder that stays put: `C:\ronbclips` on Windows, `~/ronbclips` on a Mac or Linux. Not inside a

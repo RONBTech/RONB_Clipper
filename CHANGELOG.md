@@ -22,6 +22,7 @@ Changes are recorded here for each release. Version entries follow Semantic Vers
 
 ### Fixed
 
+- Mac, run from source: the instructions installed an ffmpeg that cannot draw captions. They now say `ffmpeg-full`, which RONB Clips finds by itself.
 - Roman Nepali captions are spelled the way people type them (garera, matra, chhaina, phoneko).
 - Ollama now reads the whole transcript. Before, it silently left out the end of a long one.
 - An OpenAI-compatible service that needs a key can be set up from the settings page.

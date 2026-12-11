@@ -59,6 +59,12 @@ if __name__ == "__main__":
         with urllib.request.urlopen(urllib.request.Request(URL, method="HEAD"), timeout=60) as r:  # nosec B310
             print("HTTPS works:", r.status, os.environ.get("SSL_CERT_FILE", ""))
         sys.exit(0)
+    if "--check-speech" in sys.argv:  # used by the build: did both speech engines get packed, and do they load?
+        import ctranslate2
+        import sherpa_onnx
+
+        print("Speech engines load:", ctranslate2.__version__, sherpa_onnx.__version__)
+        sys.exit(0)
     if os.environ.get("RONBCLIPS_DESKTOP_TOKEN"):
         _close_with_the_app()
     from studio.server import main

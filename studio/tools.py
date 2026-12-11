@@ -14,12 +14,14 @@ from pathlib import Path
 from . import config
 
 NEEDED = ("ffmpeg", "ffprobe")
+# Homebrew's plain "ffmpeg" cannot draw captions on a video. "ffmpeg-full" can, and Homebrew keeps it off the PATH.
+FULL = (Path("/opt/homebrew/opt/ffmpeg-full/bin"), Path("/usr/local/opt/ffmpeg-full/bin"))
 HELP = (
     "RONB Clips needs ffmpeg to work on video, and it isn't installed on this computer yet. "
     + (
         "Open a terminal and run:  winget install Gyan.FFmpeg"
         if sys.platform == "win32"
-        else "Run:  brew install ffmpeg"
+        else "Run:  brew install ffmpeg-full"
         if sys.platform == "darwin"
         else "Run:  sudo apt install ffmpeg"
     )
@@ -59,6 +61,10 @@ def setup() -> list:
     """Make ffmpeg and ffprobe reachable for everything RONB Clips runs. Returns the ones that could not be found."""
     exe = ".exe" if sys.platform == "win32" else ""
     missing = []
+    if sys.platform == "darwin" and not config.env("RONBCLIPS_FFMPEG_DIR"):  # used even if a plain one is on the PATH
+        full = next((str(d) for d in FULL if (d / "ffmpeg").is_file()), "")
+        if full and not os.environ.get("PATH", "").startswith(full + os.pathsep):
+            os.environ["PATH"] = full + os.pathsep + os.environ.get("PATH", "")
     for name in NEEDED:
         if shutil.which(name):
             continue
