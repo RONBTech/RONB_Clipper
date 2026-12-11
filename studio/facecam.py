@@ -27,12 +27,14 @@ Only numpy and ffmpeg, which are already here.
 from __future__ import annotations
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
 W, H = 320, 180  # the picture is looked at small: only the lines matter
 MAX_FRAMES = 24  # frames spread through the video
+SEEK_FROM = 120.0  # seconds: in a video this long, jumping to each frame is quicker than playing it through
 MIN_SIZE = 0.12  # the smallest a webcam may be, as a part of the width or height
 MAX_SIZE = 0.60  # and the largest
 ASPECT_MIN = 0.55  # the narrowest: a phone held upright is about 0.56
@@ -45,10 +47,49 @@ MATCH = 0.35  # how much a box the AI points at must cover a measured box to be 
 EDGE = 2.2  # how much brighter than the average line a border must be
 
 
+def _frame_at(path: str | Path, at: float) -> bytes:
+    """The small grey frame at this moment, or nothing."""
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{at:.2f}", "-i", str(path)]
+            + ["-frames:v", "1", "-vf", f"scale={W}:{H},format=gray", "-f", "rawvideo", "-"],
+            capture_output=True,
+            timeout=60,
+        ).stdout
+    except Exception:  # noqa: BLE001
+        return b""
+    return raw if raw and len(raw) == W * H else b""
+
+
+def _can_jump(path: str | Path, dur: float) -> bool:
+    """Are the key frames close together? A video can only be opened at a key frame, so a jump plays on from the one
+    before. Where they are far apart, 24 jumps are slower than playing the video through once. Half a minute from the
+    middle is looked at, without decoding it."""
+    try:
+        flags = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"{dur / 2:.0f}%+30"]
+            + ["-show_entries", "packet=flags", "-of", "csv=p=0", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+    except Exception:  # noqa: BLE001
+        return False
+    return (flags or "").count("K") >= 3
+
+
 def _frames(path: str | Path, count: int = MAX_FRAMES) -> np.ndarray:
-    """The video as a few grey frames, spread through it."""
+    """The video as a few grey frames, spread through it.
+
+    A long video is not played through when it can be helped: ffmpeg jumps to each moment, which takes about as long for
+    three hours as for five minutes. A video that cannot be jumped around in quickly is played through."""
     try:
         dur = _duration(path)
+        if dur >= SEEK_FROM and _can_jump(path, dur):
+            with ThreadPoolExecutor(4) as pool:
+                got = [f for f in pool.map(lambda i: _frame_at(path, (i + 0.5) * dur / count), range(count)) if f]
+            if len(got) >= count * 3 // 4:
+                return np.frombuffer(b"".join(got), dtype=np.uint8).reshape(len(got), H, W)
         rate = max(count / dur, 0.02) if dur > 0 else 0.2
         proc = subprocess.run(
             [

@@ -65,8 +65,9 @@ def _filter(layout, fg_h, facecam=None, crop_at=None):
         return f"[0:v]fps={config.OUT_FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}{x},setsar=1[v0];"
     return (
         f"[0:v]fps={config.OUT_FPS},split=2[a][b];"
-        f"[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=6:2,"
-        f"scale={W}:{H},eq=brightness=-0.14:saturation=1.15[bg];"
+        # the background is blurred, so it is shrunk and stretched the quick way, and coloured while it is still small
+        f"[a]scale=270:480:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=270:480,boxblur=6:2,"
+        f"eq=brightness=-0.14:saturation=1.15,scale={W}:{H}:flags=fast_bilinear[bg];"
         f"[b]scale={W}:{fg_h}:force_original_aspect_ratio=increase,crop={W}:{fg_h}[fg];"
         f"[bg][fg]overlay=0:(H-h)/2,setsar=1[v0];"
     )

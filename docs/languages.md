@@ -25,7 +25,7 @@ English words mixed into Nepali are written as English words.
 
 | Where it runs | English | Nepali |
 |---|---|---|
-| An NVIDIA graphics card with 4 GB | About 2 minutes | About 4 minutes |
+| An NVIDIA graphics card with 4 GB | About 2 minutes | About 3 minutes |
 | A processor with 6 cores | About 7 minutes | About 20 minutes |
 
 It needs about 3 GB of free memory. To use an NVIDIA card, run `python scripts/setup_gpu_speech.py` once (RONB Clips run

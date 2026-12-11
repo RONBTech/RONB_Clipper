@@ -78,6 +78,53 @@ check("the sound becomes 30 seconds of 80 bands", (mel.shape, mel.dtype.name), (
 check("a low note shows low in the picture", int(mel[:, 50].argmax()), lambda b: 5 <= b <= 25)
 check("the silence after it is quiet", float(mel[:, 2000].max()) < float(mel[:, 50].max()))
 
+# ---- a long sound is heard in stretches, several at once on a graphics card, and put back in order
+sr = whisper.SR
+long = (np.random.default_rng(1).normal(0, 3000, 200 * sr)).astype(np.int16)
+check("short sound is heard from start to end", len(whisper._stretches(long[: 80 * sr], 4)), 1)
+parts = whisper._stretches(long, 2)
+check(
+    "long sound is parted, with nothing lost",
+    ([p.pos for p in parts][0], parts[-1].end, parts[0].end == parts[1].pos),
+    (0, len(long), True),
+)
+at_once, on = [], {"device": "cuda", "full": 4}
+
+
+def pretend_hear(sounds, lang):
+    if len(sounds) > on["full"] or (not on["full"] and on["device"] == "cuda"):
+        raise RuntimeError("CUDA failed with error out of memory")
+    at_once.append(len(sounds))
+    return [([{"w": "x", "s": 0.0, "e": 0.5}], len(s) / sr) for s in sounds]
+
+
+def pretend_load(where):
+    whisper._loaded.update(path=str(where), device=on["device"], batch=2 if on["device"] == "cuda" else 1)
+
+
+real = whisper._hear, whisper._load
+whisper._hear, whisper._load = pretend_hear, pretend_load
+got = whisper.transcribe_with(Path("m"), "en", long)
+check("two are heard at once", max(at_once), 2)
+check("the words come back in order", [x["s"] for x in got] == sorted(x["s"] for x in got) and len(got) >= 6)
+at_once.clear()
+on["full"] = 1
+check("a card without room for two does one at a time", (len(whisper.transcribe_with(Path("m"), "en", long)), max(at_once)), (len(got), 1))
+at_once.clear()
+on["full"] = 0
+
+
+def to_processor(where):
+    on.update(device="cpu", full=9) if whisper._card_failed else None
+    pretend_load(where)
+
+
+whisper._load = to_processor
+check("a card that cannot do even one hands over to the processor", len(whisper.transcribe_with(Path("m"), "en", long)), len(got))
+check("which does one at a time", max(at_once), 1)
+whisper._hear, whisper._load, whisper._card_failed = *real, False
+whisper.unload()
+
 # ---- is this folder a model?
 check("a missing folder is explained", refused(whisper.check_folder, folder / "no"), lambda t: "isn't there" in t)
 check("a folder with no model is explained", refused(whisper.check_folder, folder), lambda t: "model.bin" in t)

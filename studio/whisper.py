@@ -21,8 +21,12 @@ from . import config, logs, transcribe
 SR = 16000
 WINDOW = 30  # seconds of sound the model hears at once
 IDLE_SECONDS = 180  # how long a model nobody is using stays in memory
+# How many pieces of sound a graphics card listens to at once. Two fit on a 4 GB card while clips are being made on it
+# too; four did not. It goes down by itself on a card with less memory. A processor does one at a time.
+BATCH = max(1, int(config.env("RONBCLIPS_WHISPER_BATCH") or 2))
+MIN_STRETCH = 45  # seconds: sound shorter than two of these is listened to in one go, from start to end
 _use = threading.RLock()  # one piece of work at a time: two would not fit in the memory of a small machine
-_loaded: dict = {"path": None, "model": None}
+_loaded: dict = {"path": None, "model": None, "batch": 1}
 _idle: threading.Timer | None = None
 _card_failed = False
 # Languages written without spaces between words: every character or two is its own caption word there.
@@ -216,7 +220,7 @@ def _load(folder: Path):
             _card_failed, where = True, "cpu"
     if where == "cpu":
         model = ctranslate2.models.Whisper(str(folder), device="cpu", compute_type="int8", intra_threads=threads)
-    _loaded.update(path=str(folder), model=model, vocabulary=_Vocabulary(folder), device=where)
+    _loaded.update(path=str(folder), model=model, vocabulary=_Vocabulary(folder), device=where, batch=BATCH if where == "cuda" else 1)
     return model
 
 
@@ -235,11 +239,12 @@ def _idle_again():
     _idle.start()
 
 
-def _encode(sound: np.ndarray):
+def _encode(sounds: list):
     import ctranslate2
 
     model = _loaded["model"]
-    return model.encode(ctranslate2.StorageView.from_array(_features(sound, model.n_mels)[None]), to_cpu=False)
+    heard = np.stack([_features(s, model.n_mels) for s in sounds])
+    return model.encode(ctranslate2.StorageView.from_array(heard), to_cpu=False)
 
 
 def _loudness(sound: np.ndarray) -> np.ndarray:
@@ -266,91 +271,141 @@ def _finished_part(tokens: list, zero: int, length: float) -> tuple[list, float]
     return tokens[:cut], min(length, (tokens[cut - 1] - zero) * 0.02)
 
 
-def _hear(sound: np.ndarray, lang: str) -> tuple[list, float]:
-    """The words in up to 30 seconds of sound, timed from its start, and how far into it the model got."""
+def _stuck(tokens: list) -> bool:
+    """Did the model get stuck saying the same thing over and over?"""
+    voc = _loaded["vocabulary"]
+    said = voc.text([t for t in tokens if t < voc.end]).encode()
+    return len(said) >= 120 and len(said) / len(zlib.compress(said)) >= 3.0
+
+
+def _hear(sounds: list, lang: str) -> list:
+    """For each of these pieces of sound (up to 30 seconds each): its words, timed from its start, and how far into it
+    the model got. The pieces are listened to at the same time, which a graphics card does faster than one by one."""
     model, voc = _loaded["model"], _loaded["vocabulary"]
-    length = len(sound) / SR
-    encoded = _encode(sound)
     start = [voc.start, voc.ids[f"<|{lang}|>"], voc.transcribe] if model.is_multilingual else [voc.start]
-    got = None
-    for block_repeats in (0, 4):  # a model that gets stuck saying the same thing is asked once more, told not to
-        got = model.generate(
-            encoded,
-            [start],
-            beam_size=1,
-            max_length=448,
-            max_initial_timestamp_index=50,
-            return_scores=True,
-            return_no_speech_prob=True,
-            no_repeat_ngram_size=block_repeats,
-        )[0]
-        said = voc.text([t for t in got.sequences_ids[0] if t < voc.end]).encode()
-        if len(said) < 120 or len(said) / len(zlib.compress(said)) < 3.0:
-            break
-    assert got is not None
-    tokens = got.sequences_ids[0]
-    if got.no_speech_prob > 0.6 and got.scores[0] < -1.0:
-        return [], length  # music or noise: nothing was said, whatever it wrote
-    tokens, reached = _finished_part(tokens, voc.zero, length)
-    text = [t for t in tokens if t < voc.end]
-    if not text:
-        return [], length
-    found = model.align(encoded, start, [text], max(1, int(reached * 100)))[0]
-    ti = np.array([p[0] for p in found.alignments])
-    xi = np.array([p[1] for p in found.alignments])
-    if not len(ti):
-        return [], length
-    first = np.pad(np.diff(ti), (1, 0), constant_values=1).astype(bool)
-    at = xi[first] / 50.0
-    words, i = [], 0
-    for word, group in voc.split(text, lang not in NO_SPACES):
-        a = float(at[min(i, len(at) - 1)])
-        i += len(group)
-        b = float(at[min(i, len(at) - 1)])
-        if word:
-            words.append({"w": word, "s": min(a, reached), "e": min(max(b, a + 0.08), reached)})
-    return words, reached
+    how = {"beam_size": 1, "max_length": 448, "max_initial_timestamp_index": 50, "return_scores": True, "return_no_speech_prob": True}
+    encoded = _encode(sounds)
+    answers = model.generate(encoded, [start] * len(sounds), **how)
+    for i, got in enumerate(answers):
+        if _stuck(got.sequences_ids[0]):  # asked once more, told not to repeat itself
+            answers[i] = model.generate(_encode([sounds[i]]), [start], no_repeat_ngram_size=4, **how)[0]
+    texts, reached = [], []
+    for sound, got in zip(sounds, answers, strict=True):
+        length = len(sound) / SR
+        if got.no_speech_prob > 0.6 and got.scores[0] < -1.0:
+            tokens, upto = [], length  # music or noise: nothing was said, whatever it wrote
+        else:
+            tokens, upto = _finished_part(got.sequences_ids[0], voc.zero, length)
+        texts.append([t for t in tokens if t < voc.end])
+        reached.append(upto if texts[-1] else length)
+    if not any(texts):
+        return [([], upto) for upto in reached]
+    # a piece with no words still has to be handed something to time; what comes back for it is not used
+    timed = model.align(encoded, start, [t or [0] for t in texts], [max(1, int(upto * 100)) for upto in reached])
+    out = []
+    for text, upto, found in zip(texts, reached, timed, strict=True):
+        ti = np.array([p[0] for p in found.alignments])
+        xi = np.array([p[1] for p in found.alignments])
+        words: list = []
+        if not text or not len(ti):
+            out.append((words, upto))
+            continue
+        first = np.pad(np.diff(ti), (1, 0), constant_values=1).astype(bool)
+        at = xi[first] / 50.0
+        i = 0
+        for word, group in voc.split(text, lang not in NO_SPACES):
+            a = float(at[min(i, len(at) - 1)])
+            i += len(group)
+            b = float(at[min(i, len(at) - 1)])
+            if word:
+                words.append({"w": word, "s": min(a, upto), "e": min(max(b, a + 0.08), upto)})
+        out.append((words, upto))
+    return out
+
+
+def _hear_safely(folder: Path, sounds: list, lang: str) -> list:
+    """_hear, with less at once when the graphics card runs out of memory, and the processor when even one piece is
+    too much for it (something else on this computer may be using the card)."""
+    global _card_failed
+    out: list = []
+    while len(out) < len(sounds):
+        size = _loaded["batch"]
+        try:
+            out += _hear(sounds[len(out) : len(out) + size], lang)
+        except RuntimeError as e:
+            if _loaded.get("device") != "cuda":
+                raise
+            if size > 1:
+                logs.emit("speech.card_smaller", msg="The graphics card takes fewer pieces of sound at once.", error=str(e)[:300])
+                _loaded["batch"] = size // 2
+                continue
+            logs.emit("speech.card_failed", "warning", msg="The graphics card stopped part way.", error=str(e)[:300])
+            _card_failed = True
+            unload()
+            _load(folder)
+    return out
+
+
+class _Stretch:
+    """A part of the sound, listened to from its start to its end, about half a minute at a time."""
+
+    def __init__(self, audio: np.ndarray, start: int, end: int):
+        self.audio, self.pos, self.end = audio, start, end
+        self.words: list = []
+
+    def next(self) -> np.ndarray | None:
+        """The next piece with anything to hear in it: at most 30 seconds, up to the quietest moment of the last few,
+        so no word is cut in half. Nothing when the stretch is done."""
+        while self.pos < self.end:
+            rest = self.audio[self.pos : min(self.end, self.pos + 35 * SR)]
+            length = next((b for _, b in transcribe._chunks(rest, 22.0, 29.5)), len(rest))
+            sound = rest[:length].astype(np.float32) / 32768.0
+            if length >= 4800 and float(np.sqrt((sound**2).mean())) >= 0.003:
+                return sound
+            self.pos += length
+        return None
+
+    def heard(self, length: int, words: list, reached: float, loud: np.ndarray, quiet: float):
+        self.words += [dict(w, s=round(w["s"] + self.pos / SR, 2), e=round(w["e"] + self.pos / SR, 2)) for w in words]
+        rest = loud[int((self.pos / SR + reached) * 10) + 1 : int((self.pos + length) / SR * 10)]
+        if reached >= 1.0 and int((rest > quiet).sum()) >= 4:  # it stopped early, and somebody is still talking
+            length = int(reached * SR)
+        self.pos += length
+
+
+def _stretches(audio: np.ndarray, count: int) -> list:
+    """The sound in about this many equal stretches, parted at quiet moments. Short sound makes fewer of them."""
+    count = min(count, max(1, int(len(audio) / SR // MIN_STRETCH)))
+    each = len(audio) / SR / count
+    return (
+        [_Stretch(audio, a, b) for a, b in transcribe._chunks(audio, each * 0.9, each * 1.1)]
+        if count > 1
+        else [_Stretch(audio, 0, len(audio))]
+    )
 
 
 def transcribe_with(folder: Path, lang: str, audio: np.ndarray, on_progress=None) -> list:
     """[{'w': word, 's': start, 'e': end}, ...] for the whole audio (16 kHz whole numbers), like transcribe.transcribe."""
-    global _card_failed
-    words: list = []
     if not len(audio):
-        return words
+        return []
     loud = _loudness(audio.astype(np.float32) / 32768.0)
     speech = loud[loud > 0.003]
     quiet = max(0.004, float(np.percentile(speech, 60)) * 0.35) if len(speech) else 0.004
     with _use:
         _load(folder)
-        pos, gone = 0, 0
-        while pos < len(audio):
-            # at most 30 seconds, up to the quietest moment of the last few, so no word is cut in half
-            end = pos + next((b for _, b in transcribe._chunks(audio[pos : pos + 35 * SR], 22.0, 29.5)), len(audio) - pos)
-            sound = audio[pos:end].astype(np.float32) / 32768.0
-            took = len(sound)
-            if len(sound) >= 4800 and float(np.sqrt((sound**2).mean())) >= 0.003:
-                try:
-                    got, reached = _hear(sound, lang)
-                except RuntimeError as e:
-                    if _loaded.get("device") != "cuda":
-                        raise
-                    # the card ran out of memory, or something else on this computer took it: the processor carries on
-                    logs.emit("speech.card_failed", "warning", msg="The graphics card stopped part way.", error=str(e)[:300])
-                    _card_failed = True
-                    unload()
-                    _load(folder)
-                    got, reached = _hear(sound, lang)
-                words += [dict(w, s=round(w["s"] + pos / SR, 2), e=round(w["e"] + pos / SR, 2)) for w in got]
-                rest = loud[int((pos / SR + reached) * 10) + 1 : int(end / SR * 10)]
-                if reached >= 1.0 and int((rest > quiet).sum()) >= 4:  # it stopped early, and somebody is still talking
-                    took = int(reached * SR)
-            pos += took
-            if on_progress and pos - gone >= 5 * SR:
-                gone = pos
-                on_progress(min(1.0, pos / len(audio)))
+        stretches = _stretches(audio, _loaded["batch"])
+        busy, told = list(stretches), 0.0
+        while busy:
+            turn = [(s, sound) for s in busy[: _loaded["batch"]] if (sound := s.next()) is not None]
+            for (s, sound), (words, reached) in zip(turn, _hear_safely(folder, [x[1] for x in turn], lang), strict=True):
+                s.heard(len(sound), words, reached, loud, quiet)
+            busy = [s for s in busy if s.pos < s.end]
+            done = 1.0 - sum(s.end - s.pos for s in busy) / len(audio)
+            if on_progress and (done - told) * len(audio) >= 5 * SR:
+                told = done
+                on_progress(min(1.0, done))
         _idle_again()
-    words = tidy(words)
+    words = tidy([w for s in stretches for w in s.words])
     for i, w in enumerate(words):  # a word lasts until the next one starts, capped so pauses stay pauses
         nxt = words[i + 1]["s"] if i + 1 < len(words) else w["e"] + 0.4
         w["e"] = round(max(w["s"] + 0.08, min(nxt, max(w["e"], w["s"] + 0.6))), 2)
@@ -366,7 +421,7 @@ def which_language(folder: Path, audio: np.ndarray, among: tuple) -> str:
             return among[0]
         for part in (0.15, 0.45, 0.75):
             a = int(len(audio) * part) if len(audio) > 90 * SR else 0
-            for name, p in model.detect_language(_encode(audio[a : a + WINDOW * SR].astype(np.float32) / 32768.0))[0]:
+            for name, p in model.detect_language(_encode([audio[a : a + WINDOW * SR].astype(np.float32) / 32768.0]))[0]:
                 if name.strip("<|>") in scores:
                     scores[name.strip("<|>")] += p
             if not a:

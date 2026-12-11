@@ -60,7 +60,7 @@ export function SpeechTab() {
         <VStack gap={1}><Heading level={2}>Speech</Heading><Text color="secondary">RONB Clips writes down what is said in a video, on this computer: the sound never leaves it. English and Nepali are built in, including English words mixed into Nepali.</Text></VStack>
         <div className="fields"><Selector label="Your videos are usually in" description="You can change it for each video when you add it." value={s.default} options={s.choices.map((c: any) => ({value: c.id, label: c.label}))} onChange={v => { tryIt(() => send("/api/speech", {default: v}, "PUT"), "Saved").then(ok => ok && app.refreshStatus()); }} /></div>
         <VStack gap={4}>
-          {row(s.builtin, "Videos and uploads", s.card ? "English and Nepali, accurate. On your graphics card, a 10 minute video takes about 2 minutes in English and 4 in Nepali." : "English and Nepali, accurate. A 10 minute video takes about 7 minutes in English and 20 in Nepali.", false)}
+          {row(s.builtin, "Videos and uploads", s.card ? "English and Nepali, accurate. On your graphics card, a 10 minute video takes about 2 minutes in English and 3 in Nepali." : "English and Nepali, accurate. A 10 minute video takes about 7 minutes in English and 20 in Nepali.", false)}
           <VStack gap={0}><HStack gap={2} align="center"><Text weight="semibold">Live streams</Text><Badge variant="success" label="Built in" /></HStack><Text color="secondary" size="sm">A smaller model that is fast enough to keep up. English only.</Text></VStack>
         </VStack>
         <Text color="secondary" size="sm">Videos and uploads use the NepTrans v4 model by DontHash (Apache 2.0 licence).</Text>

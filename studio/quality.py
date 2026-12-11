@@ -46,7 +46,9 @@ def motion_map(path: str | Path, bucket: float = 2.0) -> list[tuple[float, float
                 "-i",
                 str(path),
                 "-vf",
-                "tblend=all_mode=difference,signalstats,metadata=print:file=-",
+                # every few pixels are looked at, not all of them: several times faster, and the same readings (they are
+                # picked, not averaged, which would have quietened the movement and changed what counts as frozen)
+                "scale=320:-2:flags=neighbor,tblend=all_mode=difference,signalstats,metadata=print:file=-",
                 "-an",
                 "-f",
                 "null",

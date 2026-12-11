@@ -15,6 +15,7 @@ Changes are recorded here for each release. Version entries follow Semantic Vers
 
 ### Changed
 
+- Faster: on a graphics card the transcript of videos over a minute and a half is written about 20% sooner. Clips from landscape videos are made about 10% sooner. The webcam is found several times faster in long videos, and the frozen-screen check (`RONBCLIPS_SKIP_STATIC`) is three to six times faster.
 - Videos and uploads, in English too, are now written down by NepTrans v4, which downloads once (about 1.6 GB) with the first video. It is slower than before without a graphics card. Live streams keep the fast English model.
 - Desktop app: rebuilt with Tauri instead of Electron. It starts faster and the download is much smaller. On Windows, uninstall the old version first; videos, clips and settings are kept. There is no Windows `.zip` any more.
 - Desktop app: a smaller speech model for live streams that is about 2.8 times as fast, with slightly more wrong words (4.6% against 2.9% in our test). RONB Clips run from source keeps the larger one.
