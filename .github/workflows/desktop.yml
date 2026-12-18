@@ -1,0 +1,132 @@
+name: Desktop apps
+
+# Makes the release for a version tag, then builds the Windows and Linux apps (unsigned, free) and attaches them.
+# The Mac app is coming soon: add macos-26 (Apple chip) and macos-15-intel back to the list below.
+# Run it by hand from the Actions tab to try a build without releasing: the installers come back as downloads.
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check release version
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          python - "$VERSION" <<'PY'
+          import sys
+          import tomllib
+          from pathlib import Path
+          expected = sys.argv[1]
+          actual = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          if actual != expected:
+              raise SystemExit(f"Tag v{expected} does not match pyproject.toml version {actual}")
+          PY
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && exit 0
+          # A tag with a suffix (v1.0.0-rc.1) is a pre-release; every plain version is a full release.
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --prerelease
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+
+  build:
+    needs: release
+    # A run by hand has no tag, so no release is made; it still builds.
+    if: ${{ !cancelled() && needs.release.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Get what the Linux window needs
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xdg-utils file \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav gstreamer1.0-gl gstreamer1.0-alsa gstreamer1.0-pulseaudio
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            desktop/src-tauri/target
+          key: desktop-${{ matrix.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
+      - name: Pack the server into one folder (PyInstaller)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c constraints.txt -r requirements.txt pyinstaller
+          python -m PyInstaller desktop/server.spec --noconfirm --distpath desktop/build --workpath desktop/build/work
+      - name: Check the packed server can download securely
+        shell: bash
+        run: desktop/build/server/ronbclips-server --check-https
+      - name: Check the packed server can load both speech engines
+        shell: bash
+        run: desktop/build/server/ronbclips-server --check-speech
+      - name: Get the speech model to put inside the app (about 110 MB)
+        shell: bash
+        env:
+          RONBCLIPS_ASR_MODEL: sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8  # the small one
+        run: |
+          RONBCLIPS_DATA=desktop/build/data RONBCLIPS_MODELS=desktop/build/models python -m studio.fetch_model
+          rm -rf desktop/build/models/*/test_wavs desktop/build/data
+          test -f desktop/build/models/*/tokens.txt
+          cp desktop/MODEL-LICENSE.txt desktop/build/models/
+      - name: Build the installer
+        shell: bash
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run dist
+      - name: Check the packed ffmpeg can draw captions
+        shell: bash
+        run: |
+          filters=$(desktop/build/ffmpeg/ffmpeg -hide_banner -filters)
+          grep -qE " ass +V->V" <<< "$filters"
+      - name: Keep the installers
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+          if-no-files-found: error
+      - name: Attach them to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ARCH=$(uname -m); [ "$RUNNER_OS" = "Windows" ] && ARCH=x64
+          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.AppImage desktop/dist/*.deb; do
+            [ -f "$f" ] || continue
+            base=$(basename "$f"); ext="${base##*.}"
+            cp "$f" "RONB-Clips-${GITHUB_REF_NAME}-${RUNNER_OS}-${ARCH}.${ext}"
+            gh release upload "$GITHUB_REF_NAME" "RONB-Clips-${GITHUB_REF_NAME}-${RUNNER_OS}-${ARCH}.${ext}" --clobber
+          done

@@ -1,0 +1,17 @@
+{
+  "name": "ronb-clips-desktop",
+  "version": "1.0.0",
+  "description": "RONB Clips desktop app",
+  "private": true,
+  "author": "RONBTech",
+  "license": "MIT",
+  "scripts": {
+    "start": "tauri dev",
+    "dist": "node pack.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0"
+  }
+}
