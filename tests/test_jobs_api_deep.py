@@ -337,6 +337,40 @@ check(
     200,
 )
 
+# ------------------------------------------------------------------ YouTube 403: other ways are tried
+tried = []
+
+
+class _FakeYdl:
+    def __init__(self, opts):
+        self.opts = opts
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def download(self, urls):
+        way = (self.opts.get("extractor_args") or {}).get("youtube", {}).get("player_client")
+        tried.append(way)
+        if way != ["mweb"]:
+            raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+
+yt = "https://www.youtube.com/watch?v=abcdefghijk"
+with patch.object(media, "_ydl", lambda o: _FakeYdl(o)), patch.object(media, "check_youtube"):
+    media._fetch(yt, {}, Path(DATA))
+check("a 403 is retried with other ways until one works", tried, [None, ["tv", "web_safari"], ["mweb"]])
+tried.clear()
+with patch.object(media, "_ydl", lambda o: _FakeYdl(o)), patch.object(media, "check_youtube"):
+    try:
+        media._fetch("https://www.twitch.tv/videos/1", {}, Path(DATA))
+        outcome = "worked"
+    except RuntimeError:
+        outcome = "failed"
+check("other sites are not retried", (outcome, tried), ("failed", [None]))
+
 print("ALL PASSED" if not fails else f"{len(fails)} failed")
 c.close()
 db.engine.dispose()

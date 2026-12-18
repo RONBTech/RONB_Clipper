@@ -1,7 +1,7 @@
 name: Desktop apps
 
 # Makes the release for a version tag, then builds the Windows, Linux and Mac apps (unsigned, free) and attaches them.
-# Builds the Windows, Linux and Mac (Apple chip) apps. They are unsigned (free); the Mac one asks for Open Anyway.
+# Builds the Windows, Linux and Mac apps. They are unsigned (free); the Mac one asks for Open Anyway.
 # Run it by hand from the Actions tab to try a build without releasing: the installers come back as downloads.
 on:
   push:

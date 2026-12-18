@@ -129,6 +129,36 @@ def _ydl(opts):
     )
 
 
+# When YouTube answers "403 Forbidden" for the video data, a different way of asking often works (it depends on the
+# connection). These are tried in turn, after the normal way.
+_RETRY_WAYS = (
+    {"youtube": {"player_client": ["tv", "web_safari"]}},
+    {"youtube": {"player_client": ["mweb"]}},
+    {"youtube": {"player_client": ["android_vr"]}},
+)
+
+
+def _forbidden(err) -> bool:
+    return "403" in str(err) and "forbidden" in str(err).lower()
+
+
+def _fetch(url: str, opts: dict, job_dir: Path):
+    """Download with yt-dlp; on a YouTube 403, try the other ways, clearing half-finished files between tries."""
+    ways = [None] + (list(_RETRY_WAYS) if is_youtube(url) else [])
+    for n, way in enumerate(ways):
+        extra = {"extractor_args": way} if way else {}
+        try:
+            with _youtube_guard(url), _ydl({**opts, **extra}) as ydl:
+                ydl.download([url])
+            return
+        except Exception as e:  # noqa: BLE001
+            if n + 1 >= len(ways) or not _forbidden(e):
+                raise
+            for f in job_dir.glob("*"):
+                if f.suffix in (".part", ".ytdl") or f.name.endswith((".part-Frag0", ".temp")):
+                    f.unlink(missing_ok=True)
+
+
 def _video_format(height):
     return f"bv*[height<={height}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={height}]+ba/b[height<={height}]/b"
 
@@ -303,11 +333,7 @@ def download_audio(url: str, job_dir: Path, on_progress=None) -> Path:
         if on_progress and d.get("status") == "downloading" and total:
             on_progress(d.get("downloaded_bytes", 0) / total)
 
-    with (
-        _youtube_guard(url),
-        _ydl({"format": "ba[ext=m4a]/ba/worst", "outtmpl": str(job_dir / "audio_src.%(ext)s"), "progress_hooks": [hook]}) as ydl,
-    ):
-        ydl.download([url])
+    _fetch(url, {"format": "ba[ext=m4a]/ba/worst", "outtmpl": str(job_dir / "audio_src.%(ext)s"), "progress_hooks": [hook]}, job_dir)
     return _biggest(job_dir, "audio_src")
 
 
@@ -319,18 +345,16 @@ def download(url: str, job_dir: Path, height=720, on_progress=None) -> Path:
         if on_progress and d.get("status") == "downloading" and total:
             on_progress(d.get("downloaded_bytes", 0) / total)
 
-    with (
-        _youtube_guard(url),
-        _ydl(
-            {
-                "format": _video_format(height),
-                "merge_output_format": "mp4",
-                "outtmpl": str(job_dir / "source.%(ext)s"),
-                "progress_hooks": [hook],
-            }
-        ) as ydl,
-    ):
-        ydl.download([url])
+    _fetch(
+        url,
+        {
+            "format": _video_format(height),
+            "merge_output_format": "mp4",
+            "outtmpl": str(job_dir / "source.%(ext)s"),
+            "progress_hooks": [hook],
+        },
+        job_dir,
+    )
     return _biggest(job_dir, "source")
 
 
@@ -348,8 +372,7 @@ def download_section(url: str, out_dir: Path, stem: str, start: float, end: floa
     }
     if exact:
         opts["force_keyframes_at_cuts"] = True
-    with _youtube_guard(url), _ydl(opts) as ydl:
-        ydl.download([url])
+    _fetch(url, opts, out_dir)
     return _biggest(out_dir, stem)
 
 

@@ -27,7 +27,7 @@ shows a warning the first time. It is safe to continue if you downloaded the fil
 
 **Windows:** "Windows protected your PC" appears. Click **More info**, then **Run anyway**.
 
-**Mac (Apple chip):** "RONB Clips" Not Opened appears, saying Apple could not verify it is free of malware. This is
+**Mac:** "RONB Clips" Not Opened appears, saying Apple could not verify it is free of malware. This is
 normal for a free app that is not signed with a paid Apple account. Do this once:
 
 1. Click **Done**.
