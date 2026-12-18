@@ -69,6 +69,7 @@ function Editor({pid}: {pid: string}) {
   const [chosen, setChosen] = useState<Picked[]>([]);          // the last one chosen is the one the toolbar works on
   const setSel = useCallback((s: Sel) => setChosen(s ? [s] : []), []);
   const [time, setTime] = useState(0);
+  const clock = useRef<(() => number | null) | null>(null);   // the picture on screen, lending the timeline its time while playing
   const [playing, setPlaying] = useState(false);
   const [pps, setPps] = useState(20);
   const [adding, setAdding] = useState("");
@@ -147,9 +148,9 @@ function Editor({pid}: {pid: string}) {
       owed += (stampNow - last) / 1000;
       last = stampNow;
       if (stampNow - shown >= 28) {
-        const passed = owed;
+        const passed = owed, followed = clock.current?.() ?? null;   // the video's own time, when there is one to follow
         owed = 0; shown = stampNow;
-        setTime(x => { const next = x + passed; if (next >= end) { setPlaying(false); return end; } return next; });
+        setTime(x => { const next = followed ?? x + passed; if (next >= end) { setPlaying(false); return end; } return next; });
       }
       frame = requestAnimationFrame(tick);
     };
@@ -392,7 +393,7 @@ function Editor({pid}: {pid: string}) {
         </div>}
         {item && !many && !item.gap && tool && <ToolCard sel={sel!} item={item} asset={asset} tool={tool} local={here.local} timeline={t} onClose={() => setTool("")} onLive={live} onDone={done} onChange={set} />}
         <div className="cv-canvas" onPointerDown={e => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("ed-stage-wrap")) setSel(null); }}>
-          <Stage pid={pid} timeline={t} assets={assets} time={time} playing={playing} sel={sel} onSelect={setSel} onLive={live} onDone={done} onEdit={editWords} />
+          <Stage pid={pid} timeline={t} assets={assets} time={time} playing={playing} sel={sel} clock={clock} onSelect={setSel} onLive={live} onDone={done} onEdit={editWords} />
         </div>
         {project.export?.state === "error" && <div className="cv-note"><Banner status="error" title={project.export.error} /></div>}
       </section>}

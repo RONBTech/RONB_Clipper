@@ -24,8 +24,14 @@ function loudness(el: HTMLMediaElement, volume: number) {
 }
 
 /* A video or sound that is kept in step with the timeline's clock. */
-function Player({kind, src, want, playing, volume, style}: {kind: "video" | "audio"; src: string; want: number; playing: boolean; volume: number; style?: React.CSSProperties}) {
+function Player({kind, src, want, playing, volume, style, master}: {kind: "video" | "audio"; src: string; want: number; playing: boolean; volume: number; style?: React.CSSProperties; master?: React.MutableRefObject<HTMLMediaElement | null>}) {
   const ref = useRef<HTMLMediaElement>(null);
+  /* The main picture can lend its own clock to the timeline (see Stage). */
+  useEffect(() => {
+    if (!master) return;
+    master.current = ref.current;
+    return () => { master.current = null; };
+  }, [master, src]);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -45,8 +51,9 @@ function Player({kind, src, want, playing, volume, style}: {kind: "video" | "aud
     : <audio ref={ref as React.RefObject<HTMLAudioElement>} src={src} preload="auto" />;
 }
 
-export function Stage({pid, timeline, assets, time, playing, sel, onSelect, onLive, onDone, onEdit}: {
+export function Stage({pid, timeline, assets, time, playing, sel, clock, onSelect, onLive, onDone, onEdit}: {
   pid: string; timeline: Timeline; assets: Asset[]; time: number; playing: boolean; sel: Sel;
+  clock: React.MutableRefObject<(() => number | null) | null>;
   onSelect: (s: Sel) => void; onLive: (t: Timeline) => void; onDone: () => void; onEdit: (s: Sel) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -67,6 +74,19 @@ export function Stage({pid, timeline, assets, time, playing, sel, onSelect, onLi
   const i = timeline.main.findIndex((x, n) => at >= starts[n] && at < starts[n] + x.len);
   const item = i >= 0 && !timeline.main[i].gap ? timeline.main[i] : null;
   const asset = item ? byId(item.asset) : undefined;
+
+  /* While playing, the picture on screen sets the pace: the timeline's time follows the video, and waits when the video
+     waits (loading, or catching up after a jump). A clock of its own would run on while the video stalled, then jump the
+     video back and forth: it played, paused, played, paused. Nothing to follow (a gap, a still picture): null, so the
+     timeline keeps its own time. */
+  const mainEl = useRef<HTMLMediaElement | null>(null);
+  clock.current = () => {
+    const el = mainEl.current;
+    if (!playing || !item || !asset || asset.kind !== "video" || !el || el.ended) return null;
+    if (el.seeking || el.readyState < 3) return at;                       // waiting for the picture: hold still
+    const t = starts[i] + (el.currentTime - item.in);
+    return Math.abs(t - at) < 1.5 ? t : null;                              // far off: let the timeline's own clock decide
+  };
 
   const drag = useRef<{px: number; py: number; x: number; y: number; from: Timeline; moved: boolean} | null>(null);
   /* Drag something across the screen. `spanX` and `spanY` are how many pixels one whole step of x or y is. */
@@ -104,14 +124,14 @@ export function Stage({pid, timeline, assets, time, playing, sel, onSelect, onLi
       const style: React.CSSProperties = {width: sw * s, height: sh * s, left: (width - sw * s) / 2, top: (height - sh * s) / 2};
       picture = <>
         <img className="ed-blur" src={thumbUrl(pid, asset)} alt="" />
-        {asset.kind === "video" ? <Player key={asset.id} kind="video" src={mediaUrl(pid, asset)} want={want} playing={playing} volume={item.volume} style={style} />
+        {asset.kind === "video" ? <Player key={asset.id} kind="video" src={mediaUrl(pid, asset)} want={want} playing={playing} volume={item.volume} style={style} master={mainEl} />
           : <img src={mediaUrl(pid, asset)} alt="" style={style} draggable={false} />}
       </>;
     } else {
       const s = Math.max(width / sw, height / sh) * v.s;
       const style: React.CSSProperties = {width: sw * s, height: sh * s, left: -v.x * (sw * s - width), top: -v.y * (sh * s - height)};
       picture = <div className="ed-fill" {...mover("main", item.id, local, v.x, v.y, -(sw * s - width), -(sh * s - height))}>
-        {asset.kind === "video" ? <Player key={asset.id} kind="video" src={mediaUrl(pid, asset)} want={want} playing={playing} volume={item.volume} style={style} />
+        {asset.kind === "video" ? <Player key={asset.id} kind="video" src={mediaUrl(pid, asset)} want={want} playing={playing} volume={item.volume} style={style} master={mainEl} />
           : <img src={mediaUrl(pid, asset)} alt="" style={style} draggable={false} />}
       </div>;
     }

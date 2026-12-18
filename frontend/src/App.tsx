@@ -114,6 +114,7 @@ export default function App() {
       </main>
       <SelectionBar />
       <Dock />
+      {app.status.version && <span className="app-version" aria-label={`Version ${app.status.version}`}>v{app.status.version}</span>}
       <AppUpdate />
       <ClipDialog />
       <NewCreatorDialog />

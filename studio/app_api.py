@@ -31,12 +31,25 @@ def _look(st: dict) -> dict:
     }
 
 
+def _source_version() -> str:
+    """The version when running from the source code (the desktop app tells the server its own version instead)."""
+    import re
+    from pathlib import Path
+
+    try:
+        text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+        return (re.search(r'^version\s*=\s*"([^"]+)"', text, re.M) or [None, ""])[1]
+    except OSError:
+        return ""
+
+
 @router.get("/api/status", response_model=StatusView, response_model_exclude_unset=True)
 def status():
     from . import accounts
 
     return {
         "user": auth.public(auth.local_user()),
+        "version": selfupdate.VERSION or _source_version(),
         "update": updates.latest(),
         "app_update": selfupdate.public(),
         "disk_full": load.disk_full(),

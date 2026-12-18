@@ -583,6 +583,7 @@ class LinksView(BaseModel):
 
 class StatusView(BaseModel):
     user: OwnerView
+    version: str = ""
     update: dict[str, Any] | None = None
     app_update: dict[str, Any] | None = None
     disk_full: bool = False

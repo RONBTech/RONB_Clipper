@@ -380,3 +380,6 @@ body[data-dock] [role=region][aria-label=Notifications][popover]{bottom:calc(var
 @media(prefers-reduced-motion:no-preference){.upd{animation:upd-in .45s cubic-bezier(.2,.8,.2,1) both}}
 @keyframes upd-in{from{transform:translateX(calc(-100% - 24px));opacity:0}}
 @media(prefers-reduced-motion:reduce){.upd,.upd.away,.upd-tab,.upd-tab.show{transition:none!important}}
+
+/* The version, small in the bottom left corner of every page (in the strip under the dock). */
+.app-version{position:fixed;left:12px;bottom:3px;z-index:35;font-size:11px;line-height:14px;color:var(--dim);pointer-events:none;user-select:none}
