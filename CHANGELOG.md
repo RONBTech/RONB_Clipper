@@ -2,6 +2,18 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.0.1 - 2026-12-18
+
+### Fixed
+
+- **YouTube "403 Forbidden".** When YouTube refuses the video data on a connection, RONB Clips now retries with other ways of asking before giving up.
+- **Choppy playback in the editor.** The timeline now follows the video's own time and waits when the video waits, instead of running its own clock and jumping the video back and forth. The editor also redraws less often during playback.
+- **Mac warning about a component.** The `ffprobe` tool inside the Mac app is now built for the Apple chip, so macOS no longer warns that a component will stop opening.
+
+### Added
+
+- The app's version number, small, in the bottom left corner of every page.
+
 ## 1.0.0 - 2026-12-18
 
 ### Added
