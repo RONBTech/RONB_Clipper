@@ -2,6 +2,12 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.0.2 - 2026-12-18
+
+### Added
+
+- **Updates install themselves on a Mac too.** Press Install now and the update is downloaded; then the panel asks you to restart, and Restart now puts the new version in place and opens it again. Windows and Linux work the same way, so nothing is replaced until you choose to restart.
+
 ## 1.0.1 - 2026-12-18
 
 ### Fixed
