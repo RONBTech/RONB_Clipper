@@ -27,9 +27,17 @@ shows a warning the first time. It is safe to continue if you downloaded the fil
 
 **Windows:** "Windows protected your PC" appears. Click **More info**, then **Run anyway**.
 
-**Mac:** "RONB Clips can't be opened" appears. Open **System Settings, Privacy & Security**, scroll down, and click
-**Open Anyway** next to RONB Clips. (On older macOS: right-click the app, choose **Open**, then **Open** again.) If the
-Mac says the app is "damaged", open Terminal and run `xattr -cr "/Applications/RONB Clips.app"`.
+**Mac (Apple chip):** "RONB Clips" Not Opened appears, saying Apple could not verify it is free of malware. This is
+normal for a free app that is not signed with a paid Apple account. Do this once:
+
+1. Click **Done**.
+2. Open **System Settings, Privacy & Security** and scroll down to the Security section.
+3. Next to **"RONB Clips" was blocked**, click **Open Anyway**.
+4. Enter your Mac password, then click **Open** on the next window.
+
+After that it opens like any other app. On macOS 15 and newer, right-click and **Open** no longer works: use the steps
+above. If you prefer the Terminal, one command does the same: `xattr -dr com.apple.quarantine "/Applications/RONB Clips.app"`,
+then open the app. If the Mac says the app is "damaged", the same command fixes it.
 
 Your videos, clips and settings are kept in the app's own folder (`%APPDATA%\RONB Clips` on Windows,
 `~/Library/Application Support/RONB Clips` on Mac). Nothing else needs installing: ffmpeg and the video downloader are inside the app, and so is the speech model for live streams. Your first video downloads the more accurate one, once (about 1.6 GB).

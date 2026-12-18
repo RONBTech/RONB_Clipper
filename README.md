@@ -148,6 +148,23 @@ Download it from the [Releases page](https://github.com/RONBTech/RONB_Clipper/re
 | **Mac** (Apple chip) | `…-macOS-arm64.dmg` | [![Mac](https://img.shields.io/badge/Download-Mac-E00000?style=for-the-badge&logo=apple&logoColor=white&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 
 The apps are free and not signed, so your computer warns you the first time: see [how to open it](docs/desktop.md#installing-it).
+
+<details>
+<summary><b>Mac: the first time you open it</b></summary>
+
+<br>
+
+The Mac says **"RONB Clips" Not Opened** because the app is free and not signed with a paid Apple account. It is safe if you
+downloaded it from this page. Do this once:
+
+1. Click **Done**.
+2. Open **System Settings, Privacy & Security** and scroll down to the Security section.
+3. Next to **"RONB Clips" was blocked**, click **Open Anyway**.
+4. Enter your Mac password, then click **Open**.
+
+Or in the Terminal, run `xattr -dr com.apple.quarantine "/Applications/RONB Clips.app"` and open the app. After that it opens like any other app.
+
+</details>
 Then open **Settings, AI** and add your key (see [Choose your AI](#choose-your-ai)).
 
 <br>
