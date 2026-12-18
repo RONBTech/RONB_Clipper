@@ -140,11 +140,17 @@ function Editor({pid}: {pid: string}) {
   const end = t ? length(t) : 0;
   useEffect(() => {
     if (!playing) return;
-    let frame = 0, last = performance.now();
+    // The clock keeps exact time, but the screen is only redrawn about 30 times a second: a Mac with a 120 Hz screen
+    // would otherwise redraw the whole editor 120 times a second, which is what made playback stutter.
+    let frame = 0, last = performance.now(), shown = last, owed = 0;
     const tick = (stampNow: number) => {
-      const passed = (stampNow - last) / 1000;
+      owed += (stampNow - last) / 1000;
       last = stampNow;
-      setTime(x => { const next = x + passed; if (next >= end) { setPlaying(false); return end; } return next; });
+      if (stampNow - shown >= 28) {
+        const passed = owed;
+        owed = 0; shown = stampNow;
+        setTime(x => { const next = x + passed; if (next >= end) { setPlaying(false); return end; } return next; });
+      }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);

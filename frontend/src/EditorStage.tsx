@@ -29,12 +29,17 @@ function Player({kind, src, want, playing, volume, style}: {kind: "video" | "aud
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    loudness(el, volume);
-    el.muted = volume <= 0;
     if (Math.abs(el.currentTime - want) > (playing ? 0.3 : 0.04)) el.currentTime = want;
     if (playing && el.paused) el.play().catch(() => {});
     if (!playing && !el.paused) el.pause();
-  }, [want, playing, volume, src]);
+  }, [want, playing, src]);
+  /* The volume only needs touching when it changes, not on every moment of playback. */
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    loudness(el, volume);
+    el.muted = volume <= 0;
+  }, [volume, src]);
   return kind === "video"
     ? <video ref={ref as React.RefObject<HTMLVideoElement>} src={src} style={style} playsInline preload="auto" />
     : <audio ref={ref as React.RefObject<HTMLAudioElement>} src={src} preload="auto" />;
