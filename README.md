@@ -461,6 +461,9 @@ post, and for following the terms of the sites you fetch from and post to.
 [MIT](LICENSE). Caption fonts in `studio/fonts/` (Anton, Archivo Black, Poppins) are under the SIL Open Font
 License; the licence texts are in the same folder.
 
+RONB Clips began from [PeakCut](https://github.com/haziqahmedqasmi/peakcut) (MIT) and has since been built out by RONB Tech into a
+desktop app of its own with a lot of exciting features. Thank you to the PeakCut contributors for the starting point.
+
 <br>
 
 <div align="center">
