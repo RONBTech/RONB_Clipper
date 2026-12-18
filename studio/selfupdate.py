@@ -6,11 +6,12 @@ updated with git instead (see updates.py).
 How it goes:
  1. Every half hour (and shortly after the app opens) this asks GitHub which release is the newest. If it is newer than
     the version running, the page shows an "Update available" panel with Later and Install now.
- 2. Install now downloads the installer for this computer into the app's update folder, checks it is the file GitHub
-    published (its size and its sha256), and leaves a small note, install.json, next to it.
- 3. The desktop app sees the note, puts the new version in place and starts it again: on Linux it replaces the
-    AppImage file and opens it; on Windows it runs the installer, which restarts the app when it is done.
-Nothing is downloaded or installed until the owner presses Install now.
+ 2. Install now downloads the installer for this computer into the app's update folder and checks it is the file GitHub
+    published (its size and its sha256). The panel then says the update is ready and asks to restart.
+ 3. Restart now leaves a small note, install.json, next to the download. The desktop app sees the note, puts the new
+    version in place and starts it again: on Linux it replaces the AppImage file and opens it; on Windows it runs the
+    installer, which restarts the app when it is done; on a Mac it copies the new app over the old one and opens it.
+Nothing is downloaded until the owner presses Install now, and nothing is replaced until they press Restart now.
 
     RONBCLIPS_SELF_UPDATE=0   never look for new releases
     RONBCLIPS_UPDATE_REPO     where releases are looked up (default: the project's own repository)
@@ -53,7 +54,7 @@ UA = {"User-Agent": "RONBTech-update-check"}
 PREFIX = "ronbclips-update-"
 
 _lock = threading.RLock()
-_state = {"checked": 0.0, "release": None, "phase": "idle", "percent": 0, "error": "", "version": ""}
+_state = {"checked": 0.0, "release": None, "phase": "idle", "percent": 0, "error": "", "version": "", "file": ""}
 _started = False
 
 
@@ -83,6 +84,8 @@ def asset_name(tag: str) -> str:
         return f"RONB-Clips-{tag}-Linux-x86_64.AppImage"
     if sys.platform == "win32":
         return f"RONB-Clips-{tag}-Windows-x64.exe"
+    if sys.platform == "darwin" and platform.machine() == "arm64":
+        return f"RONB-Clips-{tag}-macOS-arm64.dmg"
     return ""
 
 
@@ -94,7 +97,7 @@ def trusted(url: httpx.URL) -> bool:
 
 def can_install() -> bool:
     """Can the app put the new version in place by itself? Not when it was not started by the desktop app, when the
-    file it runs from cannot be replaced (an AppImage in a folder this person may not write to), or on a Mac."""
+    file it runs from cannot be replaced (an AppImage, or a Mac app, in a folder this person may not write to)."""
     if not (ON and UPDATE_DIR and asset_name("v0.0.0")):
         return False
     folder = Path(UPDATE_DIR)
@@ -102,6 +105,9 @@ def can_install() -> bool:
         return False
     if sys.platform.startswith("linux"):
         return bool(APP_FILE) and Path(APP_FILE).is_file() and os.access(APP_FILE, os.W_OK)
+    if sys.platform == "darwin":  # the app is replaced as a whole, so its folder (Applications) must be writable too
+        app = Path(APP_FILE)
+        return bool(APP_FILE) and app.is_dir() and os.access(app, os.W_OK) and os.access(app.parent, os.W_OK)
     return True
 
 
@@ -223,7 +229,7 @@ def public():
             "summary": rel.get("summary", ""),
             "notes": rel.get("notes", []),
             "url": rel["page"],
-            "phase": _state["phase"],  # idle, downloading, installing or failed
+            "phase": _state["phase"],  # idle, downloading, ready (waiting for Restart now), installing or failed
             "percent": _state["percent"],
             "error": _state["error"],
             "can_install": can_install(),
@@ -275,6 +281,20 @@ def start_install():
     threading.Thread(target=_download, args=(rel["tag"], name, asset), daemon=True).start()
 
 
+def restart():
+    """The owner pressed Restart now: tell the desktop app to put the downloaded version in place and start again."""
+    with _lock:
+        if _state["phase"] != "ready" or not _state.get("file"):
+            raise Problem("There is no downloaded update waiting. Press Install now first.")
+        folder, final = Path(UPDATE_DIR), _state["file"]
+        if not (folder / final).is_file():
+            _state.update(phase="failed", error="The downloaded update is missing. Try again.")
+            raise Problem("The downloaded update is missing. Try again.")
+        version = str(_state["version"]).lstrip("v")
+        secretfile.write_private(folder / "install.json", json.dumps({"version": version, "file": final}).encode("utf-8"))
+        _state.update(phase="installing")
+
+
 def _fail(text: str):
     with _lock:
         _state.update(phase="failed", error=text)
@@ -312,9 +332,8 @@ def _download(tag: str, name: str, asset: dict):
         if sys.platform.startswith("linux"):
             os.chmod(part, 0o700)  # the owner may run it; the app opens it
         os.replace(part, folder / final)
-        secretfile.write_private(folder / "install.json", json.dumps({"version": tag.lstrip("v"), "file": final}).encode("utf-8"))
         with _lock:
-            _state.update(phase="installing", percent=100)
+            _state.update(phase="ready", percent=100, file=final)
     except (OSError, httpx.HTTPError) as e:
         _fail("The update could not be downloaded. Check the internet connection and try again.")
         logs.emit("selfupdate.error", "warning", msg=type(e).__name__)

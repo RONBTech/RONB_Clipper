@@ -244,12 +244,20 @@ selfupdate.check(force=True)
 selfupdate.start_install()
 check("it starts downloading", selfupdate.public()["phase"] in ("downloading", "installing"))
 selfupdate.start_install()  # pressed twice: still one download
-check("the download finishes", until(lambda: selfupdate.public()["phase"] == "installing"))
+check("the download finishes and waits for Restart now", until(lambda: selfupdate.public()["phase"] == "ready"))
+check("nothing is put in place yet", (work / "apps" / "install.json").exists(), False)
 pub = selfupdate.public()
 check("...at 100 percent, no error", (pub["percent"], pub["error"]), (100, ""))
 got = work / "apps" / ".ronbclips-update-1.0.2.AppImage"
 check("the new version is saved next to the old one, as a hidden file", got.read_bytes(), BODY)
 check("...made runnable, by its owner only", os.stat(got).st_mode & 0o777 == 0o700)
+try:
+    selfupdate.restart.__call__()
+    restarted = True
+except selfupdate.Problem:
+    restarted = False
+check("Restart now is accepted once it is ready", restarted)
+check("...and the page now says it is installing", selfupdate.public()["phase"], "installing")
 note = json.loads((work / "apps" / "install.json").read_text())
 check("a note tells the app what to install", note, {"version": "1.0.2", "file": ".ronbclips-update-1.0.2.AppImage"})
 check("the key file is private", os.stat(work / "apps" / "install.json").st_mode & 0o077, 0)
@@ -264,7 +272,7 @@ pub = selfupdate.public()
 check("an error from the app is shown", (pub["phase"], pub["error"]), ("failed", "No space left"))
 check("...and its note is cleared", (work / "apps" / "install-error.json").exists(), False)
 selfupdate.start_install()
-check("it can be tried again after a failure", until(lambda: selfupdate.public()["phase"] == "installing"))
+check("it can be tried again after a failure", until(lambda: selfupdate.public()["phase"] == "ready"))
 
 # a download that is not what GitHub published
 reset()
@@ -342,7 +350,11 @@ check("an update is in the status", c.get("/api/status", headers=H).json()["app_
 check("...and at its own address", c.get("/api/update", headers=H).json()["current"], "1.0.1")
 r = c.post("/api/update/install", headers=H)
 check("pressing Install now starts it", (r.status_code, r.json()["phase"] in ("downloading", "installing")), (200, True))
-check("...and it finishes", until(lambda: c.get("/api/update", headers=H).json()["phase"] == "installing"))
+check("...and it finishes, waiting for Restart now", until(lambda: c.get("/api/update", headers=H).json()["phase"] == "ready"))
+r = c.post("/api/update/restart", headers=H)
+check("pressing Restart now hands it to the app", (r.status_code, r.json()["phase"]), (200, "installing"))
+r = c.post("/api/update/restart", headers=H)
+check("pressing it again is a plain 400", r.status_code, 400)
 reset()
 r = c.post("/api/update/install", headers=H)
 check("with nothing to install it is a plain 400", (r.status_code, "no update" in r.text), (400, True))

@@ -27,7 +27,7 @@ struct Server {
     home: PathBuf,
     /// Where an update the server has downloaded waits for this app to put it in place.
     updates: PathBuf,
-    /// Linux: the AppImage file that is running, which an update replaces.
+    /// Linux: the AppImage file that is running, which an update replaces. Mac: the app (RONB Clips.app) that is running.
     appimage: Option<PathBuf>,
 }
 
@@ -308,6 +308,7 @@ fn open_window(app: &AppHandle, start: WebviewUrl) -> tauri::Result<()> {
 /// The server has downloaded a new version and left a note (install.json). Put it in place and start again.
 /// Linux: the new AppImage takes the old one's place (same name, so shortcuts keep working) and is opened.
 /// Windows: the installer is run in passive mode; it replaces the app and opens it when it is done.
+/// Mac: the downloaded disk image is opened, the new app is copied next to the old one and swapped in, and it is opened.
 fn apply_update(app: &AppHandle, server: &Server) {
     let marker = server.updates.join("install.json");
     let Ok(text) = fs::read_to_string(&marker) else { return };
@@ -363,7 +364,62 @@ fn apply_update(app: &AppHandle, server: &Server) {
             Err(e) => fail(app, &format!("The update could not be started: {e}\n\nIt is saved as {}. Open it yourself.", file.display())),
         }
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::process::CommandExt;
+        let Some(target) = server.appimage.clone() else { return told("This copy was not started from the RONB Clips app.") };
+        let Some(folder) = target.parent().map(Path::to_path_buf) else { return told("The app's folder could not be found.") };
+        let mount = server.updates.join("ronbclips-update-mount");
+        let _ = fs::remove_dir_all(&mount);
+        if let Err(e) = fs::create_dir_all(&mount) {
+            return told(&format!("The update could not be opened: {e}"));
+        }
+        let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        if !quiet(Command::new("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).arg(&file)) {
+            let _ = fs::remove_dir_all(&mount);
+            return told("The downloaded update could not be opened. Try again.");
+        }
+        let detach = |mount: &Path| {
+            let _ = Command::new("hdiutil").args(["detach", "-force", "-quiet"]).arg(mount).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            let _ = fs::remove_dir(mount);
+        };
+        let new_app = fs::read_dir(&mount).ok().and_then(|d| d.flatten().map(|e| e.path()).find(|p| p.extension().map(|x| x == "app").unwrap_or(false)));
+        let Some(new_app) = new_app else {
+            detach(&mount);
+            return told("The downloaded update did not contain the app.");
+        };
+        // Copy beside the old app first, so a failed copy leaves the old one untouched, then swap the two names.
+        let staged = folder.join(".RONB Clips update.app");
+        let old = folder.join(".RONB Clips old.app");
+        let _ = fs::remove_dir_all(&staged);
+        let _ = fs::remove_dir_all(&old);
+        let copied = quiet(Command::new("ditto").arg(&new_app).arg(&staged));
+        detach(&mount);
+        if !copied {
+            let _ = fs::remove_dir_all(&staged);
+            return told("The new version could not be copied next to the old one. Check there is free space and that you may change the Applications folder.");
+        }
+        let _ = Command::new("xattr").args(["-dr", "com.apple.quarantine"]).arg(&staged).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if let Err(e) = fs::rename(&target, &old) {
+            let _ = fs::remove_dir_all(&staged);
+            return told(&format!("The old version could not be put aside: {e}"));
+        }
+        if let Err(e) = fs::rename(&staged, &target) {
+            let _ = fs::rename(&old, &target); // put the old one back
+            return told(&format!("The new version could not take its place: {e}"));
+        }
+        let _ = fs::remove_dir_all(&old);
+        let _ = fs::remove_file(&file);
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 2; exec open -n \"$0\""]).arg(&target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.process_group(0); // not stopped together with this app
+        stop_server(server);
+        if let Err(e) = cmd.spawn() {
+            return fail(app, &format!("The update was installed, but RONB Clips could not open again: {e}\n\nOpen it from Applications yourself."));
+        }
+        app.exit(0);
+    }
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (app, &file);
         told("RONB Clips for this computer cannot install updates by itself yet.");
@@ -458,10 +514,14 @@ fn main() {
             let home = app.path().config_dir()?.join("RONB Clips"); // where earlier versions kept everything
             fs::create_dir_all(&home)?;
             // An AppImage is updated next to itself, so the new file can take its place in one step.
+            #[cfg(not(target_os = "macos"))]
             let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file());
+            // On a Mac the same slot holds the app itself (.../RONB Clips.app), found from the running program.
+            #[cfg(target_os = "macos")]
+            let appimage = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).map(Path::to_path_buf)).filter(|p| p.extension().map(|x| x == "app").unwrap_or(false));
             let updates = match appimage.as_ref().and_then(|p| p.parent()) {
-                Some(folder) => folder.to_path_buf(),
-                None => home.join("updates"),
+                Some(folder) if cfg!(target_os = "linux") => folder.to_path_buf(),
+                _ => home.join("updates"),
             };
             fs::create_dir_all(&updates)?;
             #[cfg(target_os = "linux")]

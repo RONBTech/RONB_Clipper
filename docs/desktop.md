@@ -65,7 +65,7 @@ them. Live streams use the processor in the app either way.
 | `desktop/server.spec`, `server_entry.py` | PyInstaller recipe that packs the Python server (`studio/`, `web/`, fonts) into one folder |
 | `desktop/pack.js` | Makes the installer for this computer, with everything inside |
 | `desktop/prepare.js` | Copies `ffmpeg` and `ffprobe` for this computer next to the server |
-| `.github/workflows/desktop.yml` | Makes the release, then builds the Windows and Linux apps on GitHub and attaches them to it |
+| `.github/workflows/desktop.yml` | Makes the release, then builds the Windows, Linux and Mac apps on GitHub and attaches them to it |
 
 The server only answers a window that holds the secret (`RONBCLIPS_DESKTOP_TOKEN`), so other programs and websites on
 the same computer cannot use your RONB Clips or its AI key.
@@ -78,12 +78,14 @@ person is sent). When there is one, a panel slides in at the left edge: **Instal
 
 - **Later** slides the panel out of sight and leaves a small tab with the update icon at the edge. The tab brings the
   panel back. The panel shows again the next time the app opens.
-- **Install now** downloads the installer for this computer, checks it is the file GitHub published (its size and its
-  sha256), and then the app puts it in place and opens again by itself.
+- **Install now** downloads the installer for this computer and checks it is the file GitHub published (its size and its
+  sha256). The panel then says the update is ready and asks to restart. **Restart now** puts it in place and opens the
+  app again by itself. Nothing is replaced until someone presses it.
   - **Linux:** the new AppImage replaces the one that is running (same file name, so shortcuts keep working) and is opened.
     This needs the AppImage's folder to be writable; if it is not, the panel offers a download from the release page instead.
   - **Windows:** the installer runs in passive mode (a small progress window) and opens RONB Clips when it is done.
-  - **Mac:** not yet; the panel links to the release page.
+  - **Mac:** the new app is copied from the downloaded disk image over the old one in Applications (the folder must be
+    writable, which it is for an admin account) and opened. If it cannot be, the panel offers the release page instead.
 - Videos, clips and settings are kept: they live in the data folder, not in the app.
 - Nothing is downloaded until someone presses **Install now**. `RONBCLIPS_SELF_UPDATE=0` turns the look-up off.
 - The release must have the installer for the computer (the workflow adds both). An update that is a test release
@@ -116,7 +118,7 @@ workflow by hand from the Actions tab to try a build without releasing.
 
 - **Not signed** (see above). A free Windows certificate for open source projects is available from SignPath Foundation if
   the project applies. Mac signing and notarization need Apple's paid account, so Mac users must use **Open Anyway**.
-- **Updates** install themselves on Windows and Linux (see Updating); on a Mac they are still new installers.
+- **Updates** install themselves on Windows, Linux and Mac (see Updating).
 - **"Choose folder"** on the Storage page does not open a window in the desktop app yet: type the folder instead.
 - **Connecting YouTube** signs in through your normal browser and returns there; go back to the app afterwards and
   the account shows as connected. **Instagram and TikTok** cannot be connected yet: see [posting.md](posting.md).

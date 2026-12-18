@@ -8,7 +8,7 @@ import {useApp, api, send} from "./store";
 import {Ic} from "./Ic";
 
 /* "Update available": a small panel at the left edge of the window (the desktop app only).
-   Install now downloads the new version and the app restarts into it. Later slides the panel out of sight and leaves a
+   Install now downloads the new version; then the panel asks to restart, and Restart now puts it in place and opens the app again. Later slides the panel out of sight and leaves a
    small tab with the update icon at the edge; the tab slides the panel back out. Each time the app opens, the panel
    is shown again. */
 export function AppUpdate() {
@@ -33,8 +33,12 @@ export function AppUpdate() {
     try { setLive(await send("/api/update/install")); }
     catch (e: any) { app.say(e.message, "bad"); }
   };
+  const restart = async () => {
+    try { setLive(await send("/api/update/restart")); }
+    catch (e: any) { app.say(e.message, "bad"); }
+  };
   const notes: string[] = u.notes || [];
-  const title = phase === "installing" ? "Installing the update" : phase === "downloading" ? "Downloading the update" : phase === "failed" ? "The update did not work" : "Update available";
+  const title = phase === "installing" ? "Installing the update" : phase === "downloading" ? "Downloading the update" : phase === "ready" ? "Restart to finish the update" : phase === "failed" ? "The update did not work" : "Update available";
 
   return (
     <>
@@ -46,10 +50,11 @@ export function AppUpdate() {
             <Text weight="semibold">{title}</Text>
             <Text color="secondary" size="sm">
               {busy ? (phase === "installing" ? "RONB Clips closes and opens again by itself in a moment." : `Getting RONB Clips ${u.version}. Keep the app open.`)
+                : phase === "ready" ? `RONB Clips ${u.version} is downloaded. Restart to install it. RONB Clips closes and opens again by itself.`
                 : phase === "failed" ? u.error
                 : `RONB Clips ${u.version} is ready. You have ${u.current}. ${u.summary || ""}`}
             </Text>
-            {!busy && phase !== "failed" && notes.length > 0 && <ul className="upd-notes">{notes.slice(0, 3).map((n, i) => <li key={i}>{n}</li>)}</ul>}
+            {!busy && phase !== "failed" && phase !== "ready" && notes.length > 0 && <ul className="upd-notes">{notes.slice(0, 3).map((n, i) => <li key={i}>{n}</li>)}</ul>}
             {phase === "downloading" && <ProgressBar label="Download" isLabelHidden value={u.percent || 0} />}
             {phase === "installing" && <ProgressBar label="Installing" isLabelHidden />}
           </VStack>
@@ -57,7 +62,9 @@ export function AppUpdate() {
         {!busy && (
           <HStack gap={2} justify="end" className="upd-act">
             <Button label="Later" size="sm" variant="ghost" onClick={() => setAway(true)} />
-            {u.can_install
+            {phase === "ready"
+              ? <Button label="Restart now" size="sm" variant="primary" icon={<Ic n="down" />} clickAction={restart} />
+              : u.can_install
               ? <Button label={phase === "failed" ? "Try again" : "Install now"} size="sm" variant="primary" icon={<Ic n="down" />} clickAction={install} />
               : <Button label="Download" size="sm" variant="primary" icon={<Ic n="down" />} href={u.url} />}
             {phase === "failed" && u.can_install && <Button label="Release page" size="sm" variant="ghost" href={u.url} />}

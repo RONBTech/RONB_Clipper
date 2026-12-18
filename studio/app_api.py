@@ -93,6 +93,17 @@ def install_update():
     return selfupdate.public()
 
 
+@router.post("/api/update/restart", response_model=dict | None)
+def restart_for_update():
+    """The update is downloaded: put it in place and open RONB Clips again."""
+    common.throttle("selfupdate:" + ctx.uid(), 10, 600)
+    try:
+        selfupdate.restart()
+    except selfupdate.Problem as e:
+        raise HTTPException(400, str(e)) from e
+    return selfupdate.public()
+
+
 @router.post("/api/feedback", response_model=IdView, response_model_exclude_unset=True)
 def send_feedback(body: FeedbackInput):
     try:
