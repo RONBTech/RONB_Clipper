@@ -145,7 +145,7 @@ Download it from the [Releases page](https://github.com/RONBTech/RONB_Clipper/re
 | **Windows** | `…-Windows-x64.exe` | [![Windows](https://img.shields.io/badge/Download-Windows-E00000?style=for-the-badge&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 | **Linux**, installed like any app (Ubuntu, Pop!_OS, Debian, Mint) | `…-Linux-x86_64.deb` | [![Linux .deb](https://img.shields.io/badge/Download-Linux_.deb-E00000?style=for-the-badge&logo=linux&logoColor=white&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 | **Linux**, one file that runs from any folder | `…-Linux-x86_64.AppImage` | [![Linux AppImage](https://img.shields.io/badge/Download-AppImage-E00000?style=for-the-badge&logo=linux&logoColor=white&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
-| **Mac** | `…-macOS.dmg` | [![Mac](https://img.shields.io/badge/Download-Mac-E00000?style=for-the-badge&logo=apple&logoColor=white&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
+| **Mac** (Apple chip) | `…-macOS-arm64.dmg` | [![Mac](https://img.shields.io/badge/Download-Mac-E00000?style=for-the-badge&logo=apple&logoColor=white&labelColor=0b0b10)](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 
 The apps are free and not signed, so your computer warns you the first time: see [how to open it](docs/desktop.md#installing-it).
 Then open **Settings, AI** and add your key (see [Choose your AI](#choose-your-ai)).
