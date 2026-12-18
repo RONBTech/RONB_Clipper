@@ -38,7 +38,8 @@ def _source_version() -> str:
 
     try:
         text = (Path(__file__).resolve().parent.parent / "pyproject.toml").read_text(encoding="utf-8")
-        return (re.search(r'^version\s*=\s*"([^"]+)"', text, re.M) or [None, ""])[1]
+        found = re.search(r'^version\s*=\s*"([^"]+)"', text, re.M)
+        return found.group(1) if found else ""
     except OSError:
         return ""
 
