@@ -2,6 +2,12 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.0.4 - 2026-12-22
+
+### Fixed
+
+- **Updating a Linux install from the .deb.** The in-app update now works for the .deb too: Restart now asks for your computer's password, installs the new version and opens RONB Clips again. The Download link in the update panel also opens in a new window.
+
 ## 1.0.3 - 2026-12-22
 
 ### Added
