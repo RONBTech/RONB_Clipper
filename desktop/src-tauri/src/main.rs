@@ -90,6 +90,8 @@ fn start_server(app: &AppHandle, server: &Server) -> std::io::Result<()> {
     }
     if let Some(file) = &server.appimage {
         cmd.env("RONBCLIPS_APP_FILE", file);
+    } else if cfg!(target_os = "linux") && std::env::current_exe().map(|e| e.starts_with("/usr/")).unwrap_or(false) {
+        cmd.env("RONBCLIPS_APP_DEB", "1"); // installed from the .deb: an update is installed by the system
     }
     let ffmpeg = inside.join("ffmpeg");
     if ffmpeg.is_dir() {
@@ -331,7 +333,28 @@ fn apply_update(app: &AppHandle, server: &Server) {
     {
         use std::os::unix::fs::PermissionsExt;
         use std::os::unix::process::CommandExt;
-        let Some(target) = server.appimage.clone() else { return told("This copy was not started from an AppImage.") };
+        let Some(target) = server.appimage.clone() else {
+            // Installed from the .deb: the system installs the new one (a password window), then the app opens again.
+            if file.extension().map(|x| x != "deb").unwrap_or(true) {
+                return told("This copy was not started from an AppImage.");
+            }
+            let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            let done = quiet(Command::new("pkexec").args(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--allow-downgrades"]).arg(&file));
+            match done {
+                Ok(s) if s.success() => {}
+                Ok(s) if matches!(s.code(), Some(126) | Some(127)) => return told("The update was not installed: the password window was closed or the password was refused. Try again."),
+                _ => return told("The update could not be installed. Try again, or download the new .deb from the release page."),
+            }
+            let _ = fs::remove_file(&file);
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", "sleep 2; exec ronb-clips"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            cmd.process_group(0); // not stopped together with this app
+            stop_server(server);
+            if let Err(e) = cmd.spawn() {
+                return fail(app, &format!("The update was installed, but RONB Clips could not open again: {e}\n\nOpen it from the app menu yourself."));
+            }
+            return app.exit(0);
+        };
         let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o755));
         if let Err(e) = fs::rename(&file, &target) {
             return told(&format!("The new version could not replace {}: {e}", target.display()));

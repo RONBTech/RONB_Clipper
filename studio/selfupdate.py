@@ -9,7 +9,8 @@ How it goes:
  2. Install now downloads the installer for this computer into the app's update folder and checks it is the file GitHub
     published (its size and its sha256). The panel then says the update is ready and asks to restart.
  3. Restart now leaves a small note, install.json, next to the download. The desktop app sees the note, puts the new
-    version in place and starts it again: on Linux it replaces the AppImage file and opens it; on Windows it runs the
+    version in place and starts it again: on Linux it replaces the AppImage file and opens it (installed from the .deb, the system installs the
+    new .deb after asking for the password); on Windows it runs the
     installer, which restarts the app when it is done; on a Mac it copies the new app over the old one and opens it.
 Nothing is downloaded until the owner presses Install now, and nothing is replaced until they press Restart now.
 
@@ -38,6 +39,7 @@ REPO = (config.env("RONBCLIPS_UPDATE_REPO") or "RONBTech/RONB_Clipper").strip().
 VERSION = config.env("RONBCLIPS_APP_VERSION").strip().lstrip("v")
 UPDATE_DIR = config.env("RONBCLIPS_UPDATE_DIR").strip()
 APP_FILE = config.env("RONBCLIPS_APP_FILE").strip()
+DEB = config.env("RONBCLIPS_APP_DEB").strip() == "1"  # Linux, installed from the .deb: replaced with the system's installer
 ON = (
     config.env("RONBCLIPS_SELF_UPDATE", "1") != "0"
     and bool(re.fullmatch(r"\d+\.\d+\.\d+", VERSION))
@@ -81,7 +83,7 @@ def newer(a: str, b: str) -> bool:
 def asset_name(tag: str) -> str:
     """The installer this computer needs, as the release workflow names it. "" where the app cannot update itself."""
     if sys.platform.startswith("linux") and platform.machine() in ("x86_64", "AMD64"):
-        return f"RONB-Clips-{tag}-Linux-x86_64.AppImage"
+        return f"RONB-Clips-{tag}-Linux-x86_64." + ("deb" if DEB and not APP_FILE else "AppImage")
     if sys.platform == "win32":
         return f"RONB-Clips-{tag}-Windows-x64.exe"
     if sys.platform == "darwin" and platform.machine() == "arm64":
@@ -104,6 +106,8 @@ def can_install() -> bool:
     if not (folder.is_dir() and os.access(folder, os.W_OK)):
         return False
     if sys.platform.startswith("linux"):
+        if DEB and not APP_FILE:  # a .deb is installed by the system, which asks for the password (a small system window)
+            return bool(shutil.which("pkexec"))
         return bool(APP_FILE) and Path(APP_FILE).is_file() and os.access(APP_FILE, os.W_OK)
     if sys.platform == "darwin":  # the app is replaced as a whole, so its folder (Applications) must be writable too
         app = Path(APP_FILE)
@@ -233,6 +237,7 @@ def public():
             "percent": _state["percent"],
             "error": _state["error"],
             "can_install": can_install(),
+            "password": DEB and not APP_FILE,  # the restart step asks for the computer's password
         }
 
 

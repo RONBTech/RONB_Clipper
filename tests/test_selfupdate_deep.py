@@ -11,6 +11,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 work = Path(tempfile.mkdtemp(prefix="pc-selfupdate-"))
 (work / "apps").mkdir()
@@ -174,6 +175,15 @@ check("1.10.0 is newer than 1.9.0 (numbers, not letters)", selfupdate.newer("1.1
 check("nonsense is never newer", selfupdate.newer("latest", "1.0.1"), False)
 check("the installer is named as the release names it", selfupdate.asset_name("v1.0.2"), NAME)
 check("this setup can update itself", selfupdate.can_install())
+# installed from the .deb: the .deb is fetched, and the system installs it (needs pkexec)
+real_deb, real_app = selfupdate.DEB, selfupdate.APP_FILE
+selfupdate.DEB, selfupdate.APP_FILE = True, ""
+check("a .deb install is offered the .deb", selfupdate.asset_name("v1.0.2"), "RONB-Clips-v1.0.2-Linux-x86_64.deb")
+with patch.object(selfupdate.shutil, "which", return_value="/usr/bin/pkexec"):
+    check("...and can update itself when the system can ask for the password", selfupdate.can_install())
+with patch.object(selfupdate.shutil, "which", return_value=None):
+    check("...but not without the password window", selfupdate.can_install(), False)
+selfupdate.DEB, selfupdate.APP_FILE = real_deb, real_app
 real_file = selfupdate.APP_FILE
 selfupdate.APP_FILE = ""
 check("without the AppImage's own path it cannot", selfupdate.can_install(), False)

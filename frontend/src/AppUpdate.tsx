@@ -50,7 +50,7 @@ export function AppUpdate() {
             <Text weight="semibold">{title}</Text>
             <Text color="secondary" size="sm">
               {busy ? (phase === "installing" ? "RONB Clips closes and opens again by itself in a moment." : `Getting RONB Clips ${u.version}. Keep the app open.`)
-                : phase === "ready" ? `RONB Clips ${u.version} is downloaded. Restart to install it. RONB Clips closes and opens again by itself.`
+                : phase === "ready" ? `RONB Clips ${u.version} is downloaded. Restart to install it.${u.password ? " Your computer asks for its password to install it." : ""} RONB Clips closes and opens again by itself.`
                 : phase === "failed" ? u.error
                 : `RONB Clips ${u.version} is ready. You have ${u.current}. ${u.summary || ""}`}
             </Text>
@@ -66,8 +66,8 @@ export function AppUpdate() {
               ? <Button label="Restart now" size="sm" variant="primary" icon={<Ic n="down" />} clickAction={restart} />
               : u.can_install
               ? <Button label={phase === "failed" ? "Try again" : "Install now"} size="sm" variant="primary" icon={<Ic n="down" />} clickAction={install} />
-              : <Button label="Download" size="sm" variant="primary" icon={<Ic n="down" />} href={u.url} />}
-            {phase === "failed" && u.can_install && <Button label="Release page" size="sm" variant="ghost" href={u.url} />}
+              : <Button label="Download" size="sm" variant="primary" icon={<Ic n="down" />} href={u.url} target="_blank" rel="noopener" />}
+            {phase === "failed" && u.can_install && <Button label="Release page" size="sm" variant="ghost" href={u.url} target="_blank" rel="noopener" />}
           </HStack>
         )}
       </div>
