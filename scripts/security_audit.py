@@ -15,6 +15,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# Known flaws the dependency scan leaves out, each with the reason. Only for a flaw that has no fixed version yet and is in
+# something RONB Clips doesn't use. Take it out again as soon as there is a fixed version.
+ACCEPTED = {
+    "CVE-2026-137940": "Pillow 13.0.0: a crafted picture can crash ImageMath's divide. RONB Clips never uses ImageMath.",
+}
+
 
 def run(name: str, command: list[str]) -> tuple[bool, bool, str]:
     """Return (passed, skipped, report)."""
@@ -49,6 +55,10 @@ def project_rules() -> tuple[bool, bool, str]:
                     continue
                 if pattern.search(text):
                     problems.append(f"possible API key committed in {path.relative_to(ROOT)}")
+    # The reason in ACCEPTED has to stay true.
+    for path in (ROOT / "studio").rglob("*.py"):
+        if "ImageMath" in path.read_text(encoding="utf-8"):
+            problems.append(f"{path.relative_to(ROOT)} uses ImageMath, which has a known flaw (CVE-2026-137940, see ACCEPTED)")
     if problems:
         return False, False, "project rules: FAIL\n" + "\n".join("  - " + p for p in problems)
     return True, False, "project rules: PASS"
@@ -62,10 +72,13 @@ def main() -> int:
 
     results = [project_rules(), run("bandit source scan", [sys.executable, "-m", "bandit", "-q", "-ll", "-r", "studio"])]
     if not args.skip_deps:
-        results.append(run("pip-audit dependencies", [sys.executable, "-m", "pip_audit", "-r", "requirements.txt"]))
+        skipped_flaws = [part for flaw in ACCEPTED for part in ("--ignore-vuln", flaw)]
+        results.append(run("pip-audit dependencies", [sys.executable, "-m", "pip_audit", "-r", "requirements.txt", *skipped_flaws]))
 
     for _passed, _skipped, text in results:
         print(text)
+    for flaw, why in ACCEPTED.items():
+        print(f"left out: {flaw}: {why}")
     failed = [i for i, (passed, skipped, _) in enumerate(results) if not passed and (args.strict or not skipped)]
     names = ["project rules", "bandit", "pip-audit"]
     print("\nSECURITY AUDIT:", "PASS" if not failed else "FAIL: " + ", ".join(names[i] for i in failed))
