@@ -98,4 +98,7 @@ aeroplane flying from bottom left to upper right with a dotted trail". Undo take
   - *One video*: freer looks (smoke, glow, many small parts), but one piece, marked **video** on the timeline. You can
     change its speed, place and size, not what is in it. The AI writes code for it, which is drawn in a sealed box that
     cannot reach the app, your files or the internet. At most 15 seconds.
+- **What it builds is kept.** New things go into **Shapes, Made for you**, to use again in any video. The AI sees the names in
+  that list and uses what is there instead of drawing it again. **Design an element** in the Shapes panel asks for just one
+  thing. **Edit** renames or deletes; videos that use a deleted element keep it.
 - **It can't** cut a person out of a background or mask a shape.

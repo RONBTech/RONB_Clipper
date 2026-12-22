@@ -26,7 +26,7 @@ from pathlib import Path
 
 import httpx
 
-from . import ai, brain, editor, editor_commands, mcp, media, usage
+from . import ai, brain, editor, editor_commands, elements, mcp, media, usage
 
 MAX_CODE = 40_000
 MAX_ANSWER_TOKENS = 16_000
@@ -244,6 +244,13 @@ function draw(ctx, t, w, h, duration) {
    - To change one that exists, write a new block with a new name, remove the old overlay and add the new one.
 {drawn}
 
+THE SHAPES LIST holds what was drawn before, to use again. When something in it fits what they ask for, use add_element instead
+of drawing it again (and don't ask how to build it). End every new thing you draw, layers or video, with save_element: give it a
+plain name and words to find it by. The app tells the person it was kept, so you needn't. Something made of shapes and words, like a button or a name tag, is one group: add_text takes
+a group too.
+When they ask you to design an element, make only that: well drawn, in the middle, about 3 seconds long from the playhead, still
+unless movement is asked for or is what the thing is about.
+
 BETWEEN CLIPS use the transition command. It also works on clips that are already there.
 
 YOUR ANSWER
@@ -274,6 +281,9 @@ def _prompt(project: dict, timeline: dict, message: str, history: list, at: floa
             line["code"] = a["code"][:6000]
         if a["kind"] != "anim" or a["id"] in used:
             files.append(line)
+    listed = [
+        {"element": x["id"], "name": brain._safe(x["name"], 60), "kind": x["kind"], "seconds": x["len"]} for x in elements.every()[:80]
+    ]
     said = [
         f"{'Person' if h.get('who') == 'you' else 'You'}: {brain._safe(str(h.get('text') or ''))[:600]}"
         for h in history[-8:]
@@ -283,6 +293,7 @@ def _prompt(project: dict, timeline: dict, message: str, history: list, at: floa
         [
             GUIDE.replace("{commands}", editor_commands.guide()).replace("{drawn}", DRAWN.get(drawn, DRAWN["ask"])),
             "FILES\n" + "\n".join(json.dumps(f, ensure_ascii=False) for f in files),
+            ("THE SHAPES LIST\n" + "\n".join(json.dumps(x, ensure_ascii=False) for x in listed)) if listed else "",
             "TIMELINE NOW\n" + json.dumps(timeline, ensure_ascii=False),
             f"THE PLAYHEAD is at {at:.2f} seconds.",
             ("EARLIER IN THIS CHAT\n" + "\n".join(said)) if said else "",
@@ -324,21 +335,29 @@ def read_answer(text: str) -> dict:
     return {"words": BLOCK.sub("", text).strip()[:2000], "animations": animations, "commands": commands, "ask": ask}
 
 
-def _carry_out(pid: str, project: dict, current: dict, answer: dict, at: float) -> dict:
-    """Do what an answer says: the new timeline (or None), and the project's files with any new animations."""
+def _carry_out(pid: str, project: dict, current: dict, answer: dict, at: float, words: str) -> dict:
+    """Do what an answer says: the new timeline (or None), the project's files with any new animations, and the names of
+    what went into the Shapes list. `words`: what was asked for, to find those by."""
     ids = {a["name"]: "a" + secrets.token_hex(6) for a in answer["animations"]}
     made = [{**a, "id": ids[a["name"]]} for a in {a["name"]: a for a in answer["animations"]}.values()]
     commands = answer["commands"]
     if commands is None and made:  # drawn but not placed: put it at the playhead
         commands = [{"do": "add_overlay", "asset": a["name"], "start": at, "len": a["duration"], "w": 1} for a in made]
     if not commands:
-        return {"timeline": None, "assets": project["assets"]}
+        return {"timeline": None, "assets": project["assets"], "saved": []}
     commands = [{**c, "asset": ids[c["asset"]]} if isinstance(c, dict) and str(c.get("asset")) in ids else c for c in commands]
     records = editor.animation_records(made, current["shape"])
-    timeline = editor_commands.run(current, project["assets"] + records, commands)
-    if made:
-        project = editor.add_animations(pid, records)
-    return {"timeline": timeline, "assets": project["assets"]}
+    e = editor_commands.work(current, project["assets"] + records, commands)
+    if records or e.files:
+        project = editor.add_animations(pid, records + e.files)
+    saved = []
+    try:  # a full list is no reason to throw the work away
+        saved = editor_commands.keep(e) + elements.built(current, e.t, e.listed, words)
+        shown = {x["asset"] for x in e.t["overlays"]}
+        saved += [elements.keep(a["name"], words, code=a["code"], duration=a["duration"]) for a in made if a["id"] in shown - e.listed]
+    except editor.Problem:
+        pass
+    return {"timeline": e.t, "assets": project["assets"], "saved": [x["name"] for x in saved]}
 
 
 def chat(pid: str, provider: str, model: str, message: str, history: list, timeline: dict, at: float, drawn: str = "ask") -> dict:
@@ -351,15 +370,17 @@ def chat(pid: str, provider: str, model: str, message: str, history: list, timel
     project = editor.get(pid)
     current = editor.clean_timeline(timeline, project["assets"])
     prompt = _prompt(project, current, message, history, at, drawn)
+    earlier = [str(h.get("text") or "") for h in history[-6:] if isinstance(h, dict) and h.get("who") == "you"]
+    asked = " ".join([*earlier[-1:], message])  # "One video" alone says little: what came before it says what it is
     said = _ask(provider, model, prompt)
     try:
         answer = read_answer(said)
-        done = _carry_out(pid, project, current, answer, at)
+        done = _carry_out(pid, project, current, answer, at, asked)
     except editor.Problem as problem:  # nothing was changed: it gets one chance to put its own mistake right
         again = f"{prompt}\n\nYOU ANSWERED\n{said[:30000]}\n\nTHAT DID NOT WORK, and nothing was changed: {problem}\nGive the whole answer again, put right."
         try:
             answer = read_answer(_ask(provider, model, again))
-            done = _carry_out(pid, project, current, answer, at)
+            done = _carry_out(pid, project, current, answer, at, asked)
         except editor.Problem as error:
             raise RuntimeError(f"The AI's answer could not be used, so nothing was changed. {error}") from error
     words = answer["words"] or (answer["ask"]["question"] if answer["ask"] else "Done.")

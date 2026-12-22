@@ -66,13 +66,14 @@ function moves(kind: Moving, item: any, which: string): any {
 }
 
 /* The bar when several items are chosen: only what makes sense for all of them. */
-export function ManyBar({count, tied, tool, onTool, onTie, onCopy, onDelete, onRipple, onDone}: {count: number; tied: boolean; tool: ToolName; onTool: (t: ToolName) => void; onTie: () => void; onCopy: () => void; onDelete: () => void; onRipple: () => void; onDone: () => void}) {
+export function ManyBar({count, tied, tool, onKeep, onTool, onTie, onCopy, onDelete, onRipple, onDone}: {count: number; tied: boolean; tool: ToolName; onKeep?: () => void; onTool: (t: ToolName) => void; onTie: () => void; onCopy: () => void; onDelete: () => void; onRipple: () => void; onDone: () => void}) {
   return (
     <>
       <Tool icon="check" label="Done" hint="Esc" className="phone" onClick={onDone} />
       <span className="cv-count">{tied ? "Group" : `${count} selected`}</span>
       <Tool icon="speed" label="Speed" on={tool === "speed"} onClick={() => onTool(tool === "speed" ? "" : "speed")} />
       <Tool icon="group" label={tied ? "Ungroup" : "Group"} hint="G" onClick={onTie} />
+      {onKeep && <Tool icon="keep" label="Save shape" hint="Keep it in your Shapes list" onClick={onKeep} />}
       <span className="cv-sep" />
       <Tool icon="copy" label="Duplicate" hint="Ctrl D" onClick={onCopy} />
       <Tool icon="trash" label="Delete" hint="Delete" danger onClick={onDelete} />
@@ -82,10 +83,10 @@ export function ManyBar({count, tied, tool, onTool, onTie, onCopy, onDelete, onR
   );
 }
 
-export function ContextBar({sel, item, asset, first, tool, local, onTool, onChange, onSplit, onCopy, onDelete, onRipple, onKey, onStill, onExtract, onDone}: {
+export function ContextBar({sel, item, asset, first, tool, local, onTool, onChange, onSplit, onCopy, onDelete, onRipple, onKey, onStill, onExtract, onKeep, onDone}: {
   sel: NonNullable<Sel>; item: any; asset?: Asset; first: boolean; tool: ToolName; local: number; onTool: (t: ToolName) => void; onChange: (values: any) => void;
   onSplit: () => void; onCopy: () => void; onDelete: () => void; onRipple: () => void; onKey: () => void; onStill: () => void;
-  onExtract: () => void; onDone: () => void;
+  onExtract: () => void; onKeep?: () => void; onDone: () => void;
 }) {
   const open = (name: ToolName, icon: string) => <Tool icon={icon} label={TITLES[name]} on={tool === name} onClick={() => onTool(tool === name ? "" : name)} />;
   if (item.gap) return (
@@ -119,6 +120,7 @@ export function ContextBar({sel, item, asset, first, tool, local, onTool, onChan
       <span className="cv-sep" />
       <Tool icon="split" label="Split" hint="S" onClick={onSplit} />
       <Tool icon="copy" label="Duplicate" hint="Ctrl D" onClick={onCopy} />
+      {onKeep && <Tool icon="keep" label="Save shape" hint="Keep it in your Shapes list" onClick={onKeep} />}
       <Tool icon="trash" label="Delete" hint="Delete" danger onClick={onDelete} />
       <Tool icon="rippleTrash" label="Ripple delete" hint="Shift Delete" danger onClick={onRipple} />
     </>

@@ -20,7 +20,7 @@ import {Ic} from "./Ic";
 import {PotentialClips} from "./PotentialClips";
 import {ClipMode} from "./EditorClips";
 import {ExportDialog, Formats, What} from "./EditorExport";
-import {Asset, Clip, Drawn, Moving, Picked, SHAPES, Sel, Timeline, addOverlay, addShape, addSound, addText, addToMain, clamp, copyAll, cutAway, cuts, duplicateAll, eraseAll, extractAudio, find, length, moveMany, noKeys, pasteAll, patch, place, round, shift, splitAll, stamp, startOf, tidy, tie, tied, together, toggleKey, uid, under, valueAt} from "./editorModel";
+import {Asset, Built, Clip, Drawn, Moving, Picked, SHAPES, Sel, Timeline, addOverlay, addShape, addSound, addText, addToMain, clamp, copyAll, cutAway, cuts, duplicateAll, eraseAll, extractAudio, find, length, moveMany, noKeys, pasteAll, patch, place, round, shift, splitAll, stamp, startOf, tidy, tie, tied, together, toggleKey, uid, under, valueAt} from "./editorModel";
 
 /* The manual editor: clipping by hand. With no project open, the list of projects; with one, the editor, which takes
    the whole window: the files on the left, the picture in the middle, the timeline underneath. */
@@ -267,6 +267,32 @@ function Editor({pid}: {pid: string}) {
     next = addShape(next, at, {shape: "plane", name: "Paper plane", ratio: 0.8, w: 0.2, shadow: true, along: line, turn: true, group, keys: [{t: 0, ...still, s: 0.2, p: 0, e: "inout"}, {t: 2.6, ...still, s: 0.2, p: 1}]});
     change(next); setSel({kind: "shapes", id: next.shapes[next.shapes.length - 1].id}); closeSheet();
   };
+  /* The person's own Shapes list: read when the panel is opened, and again when something was added to it. */
+  const [elements, setElements] = useState<Built[] | null>(null);
+  const [job, setJob] = useState<{text: string; drawn: string} | null>(null);   // an element to design, handed to the AI chat
+  const reread = useCallback(() => { api("/api/elements").then(r => setElements(r.elements)).catch(() => {}); }, []);
+  useEffect(() => { if (panel === "shapes") reread(); }, [panel, reread]);
+  const takeElement = async (e: Built) => {
+    try {
+      const got = await send(`/api/editor/${pid}/elements/${e.id}`, {frame: now.current!.shape, at});
+      if (got.assets) setProject((p: any) => ({...p, assets: got.assets}));
+      const next = {...now.current!}, tracks = ["shapes", "texts", "overlays"] as const;
+      for (const k of tracks) (next as any)[k] = [...next[k], ...got[k]];
+      change(next); closeSheet();
+      const kind = tracks.find(k => got[k].length)!;
+      setTimeout(() => setSel({kind, id: got[kind][got[kind].length - 1].id}), 0);
+    } catch (error: any) { app.say(error.message, "bad"); }
+  };
+  const design = (what: string, how: string) => { setJob({text: `Design an element: ${what}`, drawn: how}); showChat(true); closeSheet(); };
+  const drawnPicks = t && picks.length > 0 && picks.every(p => p.kind === "shapes" || p.kind === "texts") && picks.some(p => p.kind === "shapes");
+  const keepIt = async () => {
+    const own = (kind: "shapes" | "texts") => now.current![kind].filter(x => picks.some(p => p.kind === kind && p.id === x.id));
+    const shapes = own("shapes") as Drawn[];
+    try {
+      const made = await send("/api/elements", {name: shapes.find(x => !x.shape.match(/^(line|drawing)$/))?.name || shapes[0].name || "My shape", frame: now.current!.shape, shapes, texts: own("texts")});
+      reread(); app.say(`${made.name} is in your Shapes list.`, "ok");
+    } catch (error: any) { app.say(error.message, "bad"); }
+  };
   const bind = () => {
     if (!now.current || !many) return;
     const off = tied(now.current, picks);
@@ -446,7 +472,7 @@ function Editor({pid}: {pid: string}) {
         {panel === "uploads" && <Uploads pid={pid} project={project} assets={assets} videos={videos} adding={adding} onBrowse={() => file.current?.click()}
           onLink={addLink} onFromVideo={fromVideo} onUse={use} onRemove={removeFile} />}
         {panel === "text" && <TextPanel onAdd={write} />}
-        {panel === "shapes" && <ShapesPanel pen={pen} onPen={() => { setPen(p => !p); closeSheet(); }} onAdd={(name, look) => put({...look, name})} onPlane={plane} />}
+        {panel === "shapes" && <ShapesPanel pen={pen} elements={elements} onUse={takeElement} onDesign={design} onElements={reread} onPen={() => { setPen(p => !p); closeSheet(); }} onAdd={(name, look) => put({...look, name})} onPlane={plane} />}
         {panel === "design" && <Design timeline={t} styles={app.status.styles || {}} onChange={change} />}
         {panel === "clips" && <PotentialClips pid={pid} assets={assets} analysis={project.analysis || {}} onProject={news}
           onAdd={(a, start, len) => change(addToMain(now.current!, a, start, len))} />}
@@ -456,9 +482,9 @@ function Editor({pid}: {pid: string}) {
       {mode === "clip" && <ClipMode pid={pid} project={project} assets={assets} shape={t.shape} onProject={news} onUploads={() => open("uploads")} />}
       {mode === "edit" && <section className="cv-stage" aria-label="Preview">
         {(many || item) && <div className="cv-context">
-          {many ? <ManyBar count={picks.length} tied={tied(t, picks)} tool={tool} onTool={setTool} onTie={bind} onCopy={dup} onDelete={() => drop()} onRipple={() => drop(true)} onDone={() => setSel(null)} />
+          {many ? <ManyBar count={picks.length} tied={tied(t, picks)} tool={tool} onKeep={drawnPicks ? keepIt : undefined} onTool={setTool} onTie={bind} onCopy={dup} onDelete={() => drop()} onRipple={() => drop(true)} onDone={() => setSel(null)} />
             : item ? <ContextBar sel={sel!} item={item} asset={asset} first={sel!.kind === "main" && t.main[0]?.id === item.id} tool={tool} local={here.local} onTool={setTool} onChange={set} onSplit={cut} onCopy={dup}
-            onDelete={() => drop()} onRipple={() => drop(true)} onKey={keyframe} onStill={still} onExtract={extract} onDone={() => setSel(null)} />
+            onDelete={() => drop()} onRipple={() => drop(true)} onKey={keyframe} onStill={still} onExtract={extract} onKeep={drawnPicks ? keepIt : undefined} onDone={() => setSel(null)} />
             : null}
         </div>}
         {item && !many && !item.gap && tool && <ToolCard key={item.id} sel={sel!} item={item} asset={asset} assets={assets} onTimeline={change} tool={tool} local={here.local} timeline={t} onClose={() => setTool("")} onLive={live} onDone={done} onChange={set} />}
@@ -502,7 +528,7 @@ function Editor({pid}: {pid: string}) {
           onZoom={zoomBy} onAdd={() => setPanel("uploads")} onEdit={editWords} />
       </section>}
 
-      {chat && mode === "edit" && <AiChat pid={pid} time={at} timeline={() => now.current!} onClose={() => showChat(false)}
+      {chat && mode === "edit" && <AiChat pid={pid} time={at} job={job} onJob={() => setJob(null)} onSaved={reread} timeline={() => now.current!} onClose={() => showChat(false)}
         onResult={(next, assets) => { setProject((p: any) => ({...p, assets})); if (next) { setSel(null); change(next); } }} />}
       <input ref={file} type="file" hidden multiple accept="video/*,audio/*,image/png,image/jpeg,image/webp,.mkv" onChange={e => { bring(e.target.files); e.target.value = ""; }} />
       <ExportDialog open={sending} onClose={() => setSending(false)} formats={formats.current} shape={t.shape} onExport={doExport} />

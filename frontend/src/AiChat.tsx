@@ -18,7 +18,7 @@ const TRY = [
   "Add a quick wipe transition at every cut",
 ];
 
-export function AiChat({pid, time, timeline, onResult, onClose}: {pid: string; time: number; timeline: () => Timeline; onResult: (timeline: Timeline | null, assets: Asset[]) => void; onClose: () => void}) {
+export function AiChat({pid, time, job, timeline, onJob, onSaved, onResult, onClose}: {pid: string; time: number; job: {text: string; drawn: string} | null; onJob: () => void; onSaved: () => void; timeline: () => Timeline; onResult: (timeline: Timeline | null, assets: Asset[]) => void; onClose: () => void}) {
   const [providers, setProviders] = useState<Provider[] | null>(null);
   const [who, setWho] = useState<string>(() => read("ai-who", ""));
   const [model, setModel] = useState<string>(() => read("ai-model", ""));
@@ -37,23 +37,32 @@ export function AiChat({pid, time, timeline, onResult, onClose}: {pid: string; t
   const typing = !!chosen?.typed && own;
   const useModel = typing ? model.trim() : listed ? model : chosen?.models[0]?.id || "";
 
-  const ask = async (text: string) => {
+  const ask = async (text: string, how = drawn) => {
     if (!text.trim() || busy || !chosen) return;
     const history = lines.filter(l => l.who !== "problem");
     setLines(l => [...l, {who: "you", text}]);
     setWords("");
     setBusy(true);
     try {
-      const r = await taskResult(await send(`/api/editor/${pid}/chat`, {provider: chosen.id, model: useModel, message: text, history, timeline: timeline(), at: time, drawn}));
+      const r = await taskResult(await send(`/api/editor/${pid}/chat`, {provider: chosen.id, model: useModel, message: text, history, timeline: timeline(), at: time, drawn: how}));
       if (!alive.current) return;
       onResult(r.timeline, r.assets);
       const said = r.ask && r.reply !== r.ask.question ? `${r.reply}\n${r.ask.question}` : r.reply;
-      setLines(l => [...l, {who: "ai", text: said, ...(r.ask ? {options: r.ask.options} : {})}]);
+      const kept = r.saved?.length ? `\nAdded to your Shapes list: ${r.saved.join(", ")}.` : "";
+      if (kept) onSaved();
+      setLines(l => [...l, {who: "ai", text: said + kept, ...(r.ask ? {options: r.ask.options} : {})}]);
     } catch (e: any) {
       if (alive.current) setLines(l => [...l, {who: "problem", text: e.message}]);
     }
     if (alive.current) setBusy(false);
   };
+
+  /* "Design an element" in the Shapes panel asks through this chat, as soon as it is free. */
+  useEffect(() => {
+    if (!job || busy || !chosen) return;
+    onJob(); ask(job.text, job.drawn);
+    /* eslint-disable-next-line */
+  }, [job, busy, chosen]);
 
   return (
     <aside className="cv-chat" aria-label="AI chat">

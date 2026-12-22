@@ -48,6 +48,8 @@ export type Drawn = {id: string; shape: string; name: string; start: number; len
 export type Timeline = {
   shape: Shape; main: MainItem[]; overlays: Overlay[]; shapes: Drawn[]; texts: TextItem[]; sounds: Sound[]; captions: {on: boolean; style: string};
 };
+/* Something in the person's own Shapes list (studio/elements.py). `made`: seconds since 1970. */
+export type Built = {id: string; name: string; words: string; kind: "layers" | "video"; len: number; made: number; frame?: Shape; shapes?: Drawn[]; texts?: TextItem[]};
 export type TrackKind = "main" | "overlays" | "shapes" | "texts" | "sounds";
 export type Sel = {kind: TrackKind; id: string} | null;
 

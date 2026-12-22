@@ -8,7 +8,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
-from . import anim_box, config, ctx, editor, editor_ai, editor_clip, editor_commands, editor_windows, media, tasks
+from . import anim_box, config, ctx, editor, editor_ai, editor_clip, editor_commands, editor_windows, elements, media, tasks
 from . import api_common as common
 
 router = APIRouter()
@@ -61,6 +61,22 @@ class ChatAsk(BaseModel):
 
 class CommandList(BaseModel):
     commands: list[Any]
+
+
+class NewElement(BaseModel):
+    name: str
+    frame: str = "9:16"
+    shapes: list[Any] = []
+    texts: list[Any] = []
+
+
+class ElementName(BaseModel):
+    name: str
+
+
+class UseElement(BaseModel):
+    frame: str = "9:16"
+    at: float = 0
 
 
 class FindClips(BaseModel):
@@ -121,6 +137,41 @@ def commands():
 def run_commands(pid: str, body: CommandList):
     """Change the timeline with commands (GET /api/editor-commands lists them). They run in order, all or none."""
     return _do(editor_commands.apply, pid, body.commands)
+
+
+@router.get("/api/elements")
+def shapes_list():
+    """The person's own elements in the Shapes list, the newest first."""
+    return {"elements": elements.every()}
+
+
+@router.post("/api/elements")
+def save_element(body: NewElement):
+    """Keep shapes and words from a timeline in the list."""
+
+    def go():
+        ours = editor.clean_timeline({"shape": body.frame, "shapes": body.shapes, "texts": body.texts}, [])
+        return elements.keep(body.name, "", shapes=ours["shapes"], texts=ours["texts"], frame=ours["shape"])
+
+    return _do(go)
+
+
+@router.put("/api/elements/{eid}")
+def rename_element(eid: str, body: ElementName):
+    return _do(elements.rename, eid, body.name)
+
+
+@router.delete("/api/elements/{eid}")
+def delete_element(eid: str):
+    _do(elements.delete, eid)
+    return {"ok": True}
+
+
+@router.post("/api/editor/{pid}/elements/{eid}")
+def use_element(pid: str, eid: str, body: UseElement):
+    """An element ready for this edit's timeline. The page puts it there."""
+    _do(editor.get, pid)
+    return _do(elements.use, pid, eid, body.frame, max(0.0, body.at))
 
 
 @router.delete("/api/editor/{pid}")

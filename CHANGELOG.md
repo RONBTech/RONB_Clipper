@@ -7,7 +7,8 @@ Changes are recorded here for each release. Version entries follow Semantic Vers
 ### Added
 
 - **AI chat in the editor.** Say what you want done and choose who does it: Claude Code, Codex or one of your AI keys, and which model. It uses the same tools you have: shapes, movement, transitions, speed, stacked videos and text. When something has to be drawn it asks whether you want layers you can edit or one video. Undo takes back anything it does. The AI button at the top turns the panel on and off.
-- **Shapes.** Real objects on the timeline: squares, circles, stars, arrows, a paper plane and more, or a line you draw yourself. Colour them, turn them, fade them, let them follow a line, or press Animate for ready-made movement.
+- **Shapes.** Real objects on the timeline: squares, circles, stars, arrows and more, or a line you draw yourself. Colour them, turn them, fade them, let them follow a line, or press Animate for ready-made movement.
+- **A Shapes list that grows.** It starts with the basic shapes. What the AI builds for you is added under Made for you, to use again in any video, and Save shape keeps something of your own there. Search it, rename or delete what's in it, or press Design an element and say what you need.
 - **Speed.** Play a video, sound or animation from a tenth to ten times as fast, with voices at their own pitch. Dragging the end of something drawn now makes its movement faster or slower instead of cutting it off. Alt, or the Stretch button (R), does the same for video. Timing lets you choose: change the speed, or cut.
 - **Transitions.** Press the mark between two clips: dissolve, through black, flash, circle, wipes and pushes.
 - **Groups.** Tie things together (G) to select, move and speed them up as one. Press one again to change just that one.

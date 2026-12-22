@@ -272,6 +272,13 @@ body[data-dock] [role=region][aria-label=Notifications][popover]{bottom:calc(var
 .cv-shapes button.on,.cv-looks button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .cv-shapes em{display:flex;align-items:center;justify-content:center;height:36px}.cv-shapes i{display:block;box-sizing:border-box;border:2px solid currentColor;border-radius:3px}
 .cv-shapes span{font-size:10px;line-height:1.25;color:var(--dim);text-align:center}
+.cv-shapes button{min-width:0}.cv-shapes button b{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.cv-film{display:flex;flex-direction:column;align-items:center;justify-content:center;height:34px}
+.cv-mine{display:flex;align-items:center;justify-content:space-between}
+.cv-mine button{border:0;background:none;color:var(--dim);font:inherit;font-size:13px;padding:4px 6px}.cv-mine button:hover{color:var(--ink)}
+.cv-mine-row{display:flex;gap:6px}
+.cv-mine-row input,.cv-design textarea{flex:1;min-width:0;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:14px;padding:8px 10px;resize:vertical}
+.cv-design{display:flex;flex-direction:column;gap:8px;font-size:14px}.cv-design>label{font-weight:600}.cv-design>div:last-child{display:flex;gap:8px}
 .cv-what{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .cv-what button{border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);padding:10px 4px;font-size:13px;font-weight:600}
 .cv-what button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}

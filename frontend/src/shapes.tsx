@@ -1,7 +1,8 @@
 /* Shapes in the preview: drawn objects with keyframes. The export draws the same ones in studio/shapes.py, with the
    same sums: change them together. The ready-made outlines are one file for both. */
 import READY_FILE from "../../studio/shapes.json";
-import {Drawn, Outline, Values, clamp, valueAt} from "./editorModel";
+import {E} from "./editorIcons";
+import {Built, Drawn, Outline, SHAPES, Values, clamp, valueAt} from "./editorModel";
 
 type Point = [number, number];
 type Line = {points: Point[]; closed: boolean};
@@ -155,6 +156,32 @@ export function ShapeIcon({look}: {look: Partial<Drawn>}) {
   const ratio = look.ratio || 1;
   const x: Drawn = {id: "i", shape: "rect", name: "", start: 0, len: 1, fill: "", stroke: "", dash: "solid", ...look, x: 0.5, y: 0.5, w: ratio > 1 ? 0.8 / ratio : 0.8, ratio, line: look.stroke ? 90 : 0, keys: undefined, along: undefined};
   return <svg viewBox="0 0 100 100" width={34} height={34} aria-hidden="true"><ShapeAt item={x} at={0} all={[]} W={100} H={100} /></svg>;
+}
+
+/* A small picture of an element someone made: everything in it, near the middle of its time, cut out of its frame. */
+export function ElementIcon({element: e}: {element: Built}) {
+  const all = e.shapes || [], [W, H] = SHAPES[e.frame || "9:16"], at = e.len * 0.55;
+  const boxes: [number, number, number, number][] = [];
+  const seen = all.filter(x => at >= x.start && at < x.start + x.len);
+  for (const x of seen) { const v = placed(x, at, all, W, H), a = Math.abs(v.r % 180) * Math.PI / 180, w = v.s * W, h = w * x.ratio, bw = w * Math.abs(Math.cos(a)) + h * Math.sin(a), bh = w * Math.sin(a) + h * Math.abs(Math.cos(a)); boxes.push([v.x * W - bw / 2, v.y * H - bh / 2, v.x * W + bw / 2, v.y * H + bh / 2]); }
+  const words = (e.texts || []).filter(x => at >= x.start && at < x.start + x.len).map(x => {
+    const v = valueAt("texts", x, at - x.start), size = v.s * W / 1080, w = x.text.length * size * 0.62;
+    boxes.push([v.x * W - w / 2, v.y * H - size * 0.8, v.x * W + w / 2, v.y * H + size * 0.8]);
+    return {x, X: v.x * W, Y: v.y * H, size, w};
+  });
+  if (!boxes.length) return <E n="shapes" size={34} />;
+  const [l, t, r, b] = [Math.min(...boxes.map(x => x[0])), Math.min(...boxes.map(x => x[1])), Math.max(...boxes.map(x => x[2])), Math.max(...boxes.map(x => x[3]))], room = Math.max(r - l, b - t) * 0.06;
+  return (
+    <svg viewBox={`${l - room} ${t - room} ${r - l + 2 * room} ${b - t + 2 * room}`} width={56} height={34} aria-hidden="true">
+      {seen.map(x => <ShapeAt key={x.id} item={x} at={at} all={all} W={W} H={H} />)}
+      {words.map(({x, X, Y, size, w}) => (
+        <g key={x.id}>
+          {x.style === "box" && <rect x={X - w / 2 - size * 0.25} y={Y - size} width={w + size * 0.5} height={size * 2} rx={size * 0.25} fill="#fff" />}
+          <text x={X} y={Y} fontSize={size} fontWeight={800} textAnchor="middle" dominantBaseline="central" fill={x.style === "box" ? "#0e1014" : "#fff"}>{x.text}</text>
+        </g>
+      ))}
+    </svg>
+  );
 }
 
 /* A line drawn by hand as a smooth outline over the whole frame. Points are shares of the frame (0 to 1). */

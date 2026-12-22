@@ -57,6 +57,7 @@ sequenceDiagram
 - `studio/speech.py` and `studio/whisper.py` write down English and Nepali videos (NepTrans v4) and run the speech models people add themselves; live streams use the faster `studio/transcribe.py`.
 - `studio/mcp.py` is the built-in MCP server that lets Codex and Claude Code use the app.
 - `studio/editor_commands.py` holds every change to an editor timeline as a command, shared by MCP, the AI chat and the API.
+- `studio/elements.py` keeps each person's own Shapes list: what the AI built or they saved, to use again in any edit.
 - `studio/db.py` and `studio/migrations.py` define storage and schema changes.
 - `frontend/` is the React source (Astryx components). `npm run build` there writes the built app to `web/index.html` and `web/assets/`, which are committed so Node.js is only needed to change the screens.
 - `data/` is runtime state and is not source code.

@@ -26,7 +26,7 @@ import numpy as np  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from studio import db, editor, jobs, mcp, render, server, shapes  # noqa: E402
+from studio import auth, ctx, db, editor, elements, jobs, mcp, render, server, shapes  # noqa: E402
 from studio import editor_commands as commands  # noqa: E402
 
 db.init()
@@ -179,6 +179,103 @@ check(
     [(0, 3, True), (3, 4, False), (4, 7, True)],
 )
 
+
+# ---- the person's own Shapes list
+ctx.set_uid(auth.LOCAL_ID)
+
+
+def mine():
+    return c.get("/api/elements").json()["elements"]
+
+
+check("the list starts empty", mine(), [])
+FILMS = [{"id": "a1", "kind": "anim", "name": "smoke", "duration": 2, "code": "function draw(){}", "width": 1080, "height": 1920}]
+TRAIL = {
+    "do": "add_shape",
+    "id": "line",
+    "shape": "drawing",
+    "paths": [{"d": "M0 90L100 10", "line": 20}],
+    "w": 1,
+    "ratio": 1.7778,
+    "start": 2,
+    "len": 3,
+}
+BADGE = [
+    {**TRAIL, "group": "g"},
+    {
+        "do": "add_shape",
+        "id": "top",
+        "shape": "plane",
+        "along": "line",
+        "start": 2,
+        "len": 3,
+        "keys": [{"t": 0, "p": 0}, {"t": 3, "p": 1}],
+        "group": "g",
+    },
+    {"do": "add_text", "id": "say", "text": "Go", "start": 3, "len": 1, "y": 0.8, "size": 100, "group": "g"},
+    {"do": "save_element", "group": "g", "name": "fly-away", "words": "plane ticket"},
+]
+kept = commands.keep(commands.work(editor.empty_timeline(), assets, BADGE))[0]
+check("a drawn thing is kept, with a tidy name", (kept["name"], kept["kind"], kept["len"]), ("Fly away", "layers", 3))
+check("...counted from its own start", ([x["start"] for x in kept["shapes"]], kept["texts"][0]["start"]), ([0, 0], 1))
+commands.keep(commands.work(editor.empty_timeline(), assets, BADGE))
+check("the very same thing is kept once", len(mine()), 1)
+used = run({"do": "add_element", "element": "fly away", "id": "again", "start": 5, "len": 1.5})
+check("it can be used by its name, faster", [(x["start"], x["len"], x["group"]) for x in used["shapes"]], [(5, 1.5, "again")] * 2)
+check(
+    "...its words come too, in time", (used["texts"][0]["start"], used["texts"][0]["len"], used["texts"][0]["group"]), (5.5, 0.5, "again")
+)
+check("...and it follows its own copy of the line", used["shapes"][1]["along"], used["shapes"][0]["id"])
+wide = elements.place(kept, "16:9", 0)
+
+
+def where(both, frame, at):
+    """Its place on screen in pixels from the middle, and how wide it is."""
+    w, h = editor.SHAPES[frame]
+    spot = shapes.place(both["shapes"][1], at, {x["id"]: x for x in both["shapes"]}, w, h)
+    return np.array([(spot["x"] - 0.5) * w, (spot["y"] - 0.5) * h, spot["s"] * w])
+
+
+ratio = 1080 / 1920
+tall = elements.place(kept, "9:16", 0)
+check("in a wide frame it looks the same, only smaller", bool(np.allclose(where(wide, "16:9", 2), where(tall, "9:16", 2) * ratio, atol=1)))
+check("...its lines too", wide["shapes"][0]["paths"][0]["line"], round(20 * ratio, 2))
+film = commands.keep(
+    commands.work(
+        editor.empty_timeline(),
+        FILMS,
+        [{"do": "add_overlay", "id": "o", "asset": "a1"}, {"do": "save_element", "id": "o", "name": "Smoke"}],
+    )
+)[0]
+check("an animation is kept as its code", (film["kind"], film["len"], "shapes" in film), ("video", 2, False))
+check(
+    "a video of the person's can't be",
+    refused({"do": "add_overlay", "id": "o", "asset": RED}, {"do": "save_element", "id": "o", "name": "x"}),
+    lambda s: "can't be kept" in s,
+)
+check("something not in the list is named", refused({"do": "add_element", "element": "ghost"}), lambda s: "ghost" in s)
+wrong = [{"do": "add_shape", "id": "q", "shape": "star"}, {"do": "save_element", "id": "q", "name": "Star"}, {"do": "nope"}]
+check("a failed batch keeps nothing", (bool(refused(*wrong)), len(mine())), (True, 2))
+
+made = c.post(
+    "/api/elements", json={"name": "Fly away", "shapes": [{"id": "x", "shape": "heart", "w": 0.2, "fill": "#ff0000"}]}, headers=ORIGIN
+)
+check("the page can keep one: a taken name gets a number", (made.status_code, made.json()["name"]), (200, "Fly away 2"))
+check("nothing drawn is refused", c.post("/api/elements", json={"name": "x"}, headers=ORIGIN).status_code, 400)
+ident = made.json()["id"]
+check("...renamed", c.put(f"/api/elements/{ident}", json={"name": "Love"}, headers=ORIGIN).json()["name"], "Love")
+got = c.post(f"/api/editor/{pid}/elements/{ident}", json={"frame": "9:16", "at": 2}, headers=ORIGIN).json()
+check("...used at the playhead, as one thing", (got["shapes"][0]["start"], "group" in got["shapes"][0], got["assets"]), (2, False, None))
+got = c.post(f"/api/editor/{pid}/elements/{film['id']}", json={"frame": "9:16", "at": 1}, headers=ORIGIN).json()
+check(
+    "an animation joins the edit's files, to be drawn",
+    (got["assets"][-1]["id"], got["assets"][-1]["ready"]),
+    (got["overlays"][0]["asset"], False),
+)
+c.delete(f"/api/editor/{pid}/assets/{got['overlays'][0]['asset']}", headers=ORIGIN)
+check("...deleted", (c.delete(f"/api/elements/{ident}", headers=ORIGIN).status_code, len(mine())), (200, 2))
+check("one that is gone", c.delete(f"/api/elements/{ident}", headers=ORIGIN).status_code, 404)
+
 # ---- MCP: the same commands, and an open page that doesn't lose them
 c.put("/api/assistant", json={"on": True}, headers=ORIGIN)
 
@@ -191,6 +288,7 @@ def tool(name, /, **args):
 
 check("an assistant sees the edits", tool("list_edits")[0]["edits"][0]["edit_id"], pid)
 check("...and can read the guide", "add_shape" in tool("editor_guide")[0]["commands"])
+check("...and what is in the Shapes list", [x["name"] for x in tool("editor_guide")[0]["shapes_list"]], ["Smoke", "Fly away"])
 seen, wrong = tool(
     "edit_timeline",
     edit_id=pid,

@@ -13,7 +13,7 @@ from update_asset_manifest import digest, shipped  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
-MAX_BUNDLE_BYTES = 1_950_000  # shipped JS + CSS (the Astryx design system's styles are most of it; the editor about 30 KB)
+MAX_BUNDLE_BYTES = 1_960_000  # shipped JS + CSS (the Astryx design system's styles are most of it; the editor about 40 KB)
 fails = []
 
 

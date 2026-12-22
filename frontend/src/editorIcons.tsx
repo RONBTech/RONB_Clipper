@@ -33,6 +33,7 @@ const P: Record<string, string> = {
   pause: "M8 5v14 M16 5v14",
   down: "M12 4v12 M7 11l5 5 5-5 M4 20h16",
   transition: "M3 6l8 6-8 6z M21 6l-8 6 8 6z",
+  keep: "M6 4h12v16l-6-4.5L6 20z",
   shapes: "M8 3a5 5 0 100 10A5 5 0 008 3z M13 12h8v8h-8z",
   speed: "M4 18a9 9 0 1116 0 M12 16l4-6",
   stretch: "M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3",

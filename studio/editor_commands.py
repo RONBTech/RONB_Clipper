@@ -15,7 +15,7 @@ import math
 import re
 import secrets
 
-from . import editor, shapes
+from . import editor, elements, shapes
 
 MOST = 200
 TRACKS = ("main", "overlays", "shapes", "texts", "sounds")
@@ -66,6 +66,9 @@ class Edit:
     def __init__(self, timeline: dict, assets: list):
         self.t = timeline
         self.assets = {a["id"]: a for a in assets}
+        self.files: list = []  # new files the project needs: videos taken from the Shapes list
+        self.keep: list = []  # what goes into the Shapes list once every command has worked
+        self.listed: set = set()  # ids that came from the list, or go into it
 
     def asset(self, given) -> dict:
         found = self.assets.get(given) or next((a for a in self.assets.values() if a["name"] == given), None)
@@ -282,10 +285,11 @@ def add_shape(e: Edit, a: dict):
     keys=KEYS,
     **LOOK,
     **NEW,
+    group="a group's name, to tie it to shapes",
 )
 def add_text(e: Edit, a: dict):
     item = {"id": e.fresh(a), "start": 0, "len": 3, "x": 0.5, "y": 0.2, "size": 80, "style": "box"}
-    e.put("texts", item, a, "text", "start", "len", "x", "y", "size", "style", "keys", *LOOK)
+    e.put("texts", item, a, "text", "start", "len", "x", "y", "size", "style", "keys", *LOOK, "group")
 
 
 @command(
@@ -304,6 +308,65 @@ def add_sound(e: Edit, a: dict):
         raise editor.Problem("That file has no sound.")
     item = {"id": e.fresh(a), "asset": asset["id"], "in": 0, "start": 0, "len": _natural(asset, a), "volume": 1}
     e.put("sounds", item, a, "in", "start", "len", "volume", "speed")
+
+
+@command(
+    "Use an element from the person's own Shapes list. It becomes a group of ordinary shapes and words (or one animation), and "
+    "looks and moves as it was made.",
+    ("element",),
+    element="its name or id",
+    start="when it appears, in seconds",
+    len="how long it lasts: its movement is made faster or slower to fit (left out: as it was made)",
+    size="how many times as big, 0.1 to 5",
+    right="moved right by so much of the frame's width, -1 to 1",
+    down="moved down by so much of the frame's height, -1 to 1",
+    id="a short name of your own: for the group, or for the one item if it is just one",
+)
+def add_element(e: Edit, a: dict):
+    found = elements.find(a["element"])
+    start, size = _n(a.get("start", 0), "start"), _n(a.get("size", 1), "size", 0.1, 5)
+    right, down = _n(a.get("right", 0), "right", -1, 1), _n(a.get("down", 0), "down", -1, 1)
+    name = e.fresh(a)
+    if any(x.get("group") == name for track in TRACKS for x in e.t[track]):
+        raise editor.Problem(f"There is a group called {name!r} already.")
+    if found["kind"] == "video":
+        file = elements.record(found, e.t["shape"])
+        e.files.append(file)
+        e.assets[file["id"]] = file
+        item = {"id": name, "asset": file["id"], "in": 0, "start": start, "len": found["len"], "volume": 0}
+        e.t["overlays"].append(item | {"x": round(0.5 + right, 4), "y": round(0.5 + down, 4), "w": size})
+        which = {"id": name}
+    else:
+        both = elements.place(found, e.t["shape"], start, size, right, down)
+        items = both["shapes"] + both["texts"]
+        which = {"group": name} if len(items) > 1 else {"id": name}
+        for x in items:
+            x |= which
+        for track in ("shapes", "texts"):
+            e.t[track] += both[track]
+        e.listed |= {x["id"] for x in items}
+    if "len" in a:
+        set_speed(e, {**which, "len": a["len"]})
+
+
+@command(
+    "Keep something drawn in the person's Shapes list, to use again in any edit. Do this for every new thing you draw.",
+    ("name",),
+    name="what it is, in one to three words: Rocket, Subscribe button",
+    words="other words to find it by",
+    id="which (for an animation, the id of its overlay)",
+    ids="or several",
+    group="or a whole group",
+)
+def save_element(e: Edit, a: dict):
+    found = e.many(a)
+    if any(track not in ("shapes", "texts", "overlays") for track, _ in found):
+        raise editor.Problem("Only things that are drawn go in the Shapes list: shapes, words and animations.")
+    films = [e.assets.get(x["asset"], {}) for track, x in found if track == "overlays"]
+    if films and (len(found) > 1 or films[0].get("kind") != "anim"):
+        raise editor.Problem("An animation is kept on its own, and videos and pictures can't be kept in the Shapes list.")
+    e.keep.append((str(a["name"]), str(a.get("words") or ""), [x["id"] for _, x in found], films[0] if films else None))
+    e.listed |= {x["id"] for _, x in found} | {f["id"] for f in films}
 
 
 # ---------------------------------------------------------------- changing
@@ -551,8 +614,8 @@ def set_video(e: Edit, a: dict):
 # ---------------------------------------------------------------- running them
 
 
-def run(timeline: dict, assets: list, commands) -> dict:
-    """The timeline after these commands. One that can't be done stops them all, saying which and why."""
+def work(timeline: dict, assets: list, commands) -> Edit:
+    """Do these commands on a copy of the timeline. One that can't be done stops them all, saying which and why."""
     if not isinstance(commands, list) or not commands:
         raise editor.Problem("commands must be a list of commands.")
     if len(commands) > MOST:
@@ -573,7 +636,26 @@ def run(timeline: dict, assets: list, commands) -> dict:
         except (editor.Problem, TypeError, KeyError) as error:
             why = str(error) if isinstance(error, editor.Problem) else "Those values aren't valid."
             raise editor.Problem(f"Command {n} ({str(name)[:40]}): {why}") from error
-    return editor.clean_timeline(e.t, assets)
+    e.t = editor.clean_timeline(e.t, assets + e.files)
+    return e
+
+
+def run(timeline: dict, assets: list, commands) -> dict:
+    """Just the timeline after these commands."""
+    return work(timeline, assets, commands).t
+
+
+def keep(e: Edit) -> list:
+    """Put what save_element named in the Shapes list, as it is once every command is done."""
+    out = []
+    for name, words, ids, film in e.keep:
+        if film:
+            out.append(elements.keep(name, words, code=film["code"], duration=film["duration"]))
+            continue
+        drawn, said = ([x for x in e.t[track] if x["id"] in ids] for track in ("shapes", "texts"))
+        if drawn or said:
+            out.append(elements.keep(name, words, shapes=drawn, texts=said, frame=e.t["shape"]))
+    return out
 
 
 def guide() -> str:
@@ -593,7 +675,12 @@ def apply(pid: str, commands) -> dict:
     """Change a project from outside the page. An open editor notices and shows it (see `outside` in editor.save)."""
 
     def go(project):
-        project["timeline"] = run(project["timeline"], project["assets"], commands)
+        e = work(project["timeline"], project["assets"], commands)
+        if len(project["assets"]) + len(e.files) > editor.MAX_ASSETS:
+            raise editor.Problem(f"A project holds at most {editor.MAX_ASSETS} files. Remove some in Uploads.")
+        keep(e)
+        project["timeline"] = e.t
+        project["assets"] += e.files
         project["outside"] = project.get("outside", 0) + 1
 
     return editor._change(pid, go)

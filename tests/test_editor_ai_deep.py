@@ -177,6 +177,26 @@ check("...and the better answer is used", (fixed["reply"], fixed["timeline"]["te
 failed = ask(wrong)
 check("wrong twice: said plainly", (failed["status"], "nothing was changed" in failed["error"]), ("error", True))
 check("...and no animation is left behind", len(c.get(f"/api/editor/{pid}").json()["assets"]), before)
+
+
+# ---- what it builds goes into the Shapes list
+def names():
+    return [x["name"] for x in c.get("/api/elements").json()["elements"]]
+
+
+had = names()
+check("the animations it made are there", "Plane" in had)
+two = [{"do": "add_shape", "id": f"r{n}", "shape": x, "group": "space-rocket"} for n, x in enumerate(("rect", "triangle"))]
+done = ask(edit(*two), message="a rocket please")["result"]
+check("something built is kept, even when the AI forgets to", (done["saved"], names()[0]), (["Space rocket"], "Space rocket"))
+check("...and the AI hears of it next time", "Space rocket" in (ask("ok") and asked[-1][2]))
+check("...it can be found by what was asked", "rocket please" in c.get("/api/elements").json()["elements"][0]["words"])
+done = ask(edit(*two, {"do": "save_element", "group": "space-rocket", "name": "My ship"}), timeline=None)["result"]
+check("named by the AI: kept once", (done["saved"], len(names())), (["Space rocket"], len(had) + 1))
+done = ask(edit({"do": "add_shape", "shape": "star"}))["result"]
+check("a plain star isn't kept", (done["saved"], len(names())), ([], len(had) + 1))
+done = ask(edit({"do": "add_element", "element": "Space rocket"}))["result"]
+check("using one doesn't keep it again", (done["saved"], len(done["timeline"]["shapes"]), len(names())), ([], 2, len(had) + 1))
 check("an odd model name is refused", ask("x", model="a; rm")["status"], "error")
 check("an empty wish is refused", ask("x", message="  ")["status"], "error")
 bad = {**plan, "main": [{"id": "m", "asset": anim["id"], "len": 1}]}

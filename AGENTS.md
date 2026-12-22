@@ -55,6 +55,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/editor_clip.py` | Edit clip: puts a finished clip on the editor's timeline, and Save makes it again in the background and puts it back |
 | `studio/editor_commands.py` | Every change that can be made to a timeline, as commands. The AI chat, MCP (`edit_timeline`) and the API all use this one list, and the guide they read is written from it. A new editing feature needs a command here and a tool in the editor |
 | `studio/shapes.py`, `studio/shapes.json`, `frontend/src/shapes.tsx` | Shapes: drawn objects with keyframes. Drawn twice with the same sums, in Python for the export and in the page for the preview: change them together |
+| `studio/elements.py` | A person's own Shapes list (`elements.json` in their folder): what the AI built or they saved, as layers or as animation code, and placing it in a frame of another shape |
 | `studio/editor_ai.py` | The editor's AI chat: asks Claude Code, Codex or a saved AI key, and carries out the commands and animations it answers with |
 | `studio/anim_box.py`, `frontend/src/anim.tsx` | The sealed box that AI-written drawing code runs in (no origin, no network), and turning its pictures into an animation. Never run that code anywhere else |
 | `studio/speaker.py`, `studio/voices.py` | The "Follow speaker" layout: faces, mouths and voices, to say who to show when. `studio/faces/` holds the face model |
