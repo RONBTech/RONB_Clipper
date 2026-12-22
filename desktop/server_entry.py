@@ -69,6 +69,15 @@ if __name__ == "__main__":
             sys.exit("The face finder was not packed.")
         print("Speech engines and the face finder load:", ctranslate2.__version__, sherpa_onnx.__version__)
         sys.exit(0)
+    if "--check-editor" in sys.argv:  # used by the build: did the editor's own parts get packed, and can it draw?
+        from studio import editor, editor_ai, editor_commands, shapes
+
+        ready = [{"do": "add_shape", "shape": name} for name in shapes.KINDS if name != "drawing"]
+        timeline = editor_commands.run(editor.empty_timeline(), [], ready + [{"do": "add_text", "text": "Hello"}])
+        if not shapes.picture(timeline["shapes"], 1, 540, 960)[..., 3].any() or not editor_ai.GUIDE:
+            sys.exit("The editor's shapes could not be drawn.")
+        print("The editor's shapes are packed and draw:", len(timeline["shapes"]))
+        sys.exit(0)
     if os.environ.get("RONBCLIPS_DESKTOP_TOKEN"):
         _close_with_the_app()
     from studio.server import main

@@ -2,7 +2,7 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
-## Unreleased
+## 1.1.0 - 2026-12-22
 
 ### Added
 

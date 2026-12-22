@@ -87,6 +87,9 @@ jobs:
       - name: Check the packed server can load both speech engines
         shell: bash
         run: desktop/build/server/ronbclips-server --check-speech
+      - name: Check the packed server has the editor's shapes and can draw them
+        shell: bash
+        run: desktop/build/server/ronbclips-server --check-editor
       - name: Get the speech model to put inside the app (about 110 MB)
         shell: bash
         env:
