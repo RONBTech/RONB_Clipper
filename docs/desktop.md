@@ -65,7 +65,7 @@ them. Live streams use the processor in the app either way.
 | `desktop/server.spec`, `server_entry.py` | PyInstaller recipe that packs the Python server (`studio/`, `web/`, fonts) into one folder |
 | `desktop/pack.js` | Makes the installer for this computer, with everything inside |
 | `desktop/prepare.js` | Copies `ffmpeg` and `ffprobe` for this computer next to the server |
-| `.github/workflows/desktop.yml` | Makes the release, then builds the Windows, Linux and Mac apps on GitHub and attaches them to it |
+| `.github/workflows/desktop.yml` | Makes the release, then builds the Windows and Linux apps on GitHub and attaches them to it. The Mac app is made on our own Mac |
 
 The server only answers a window that holds the secret (`RONBCLIPS_DESKTOP_TOKEN`), so other programs and websites on
 the same computer cannot use your RONB Clips or its AI key.
@@ -88,7 +88,7 @@ person is sent). When there is one, a panel slides in at the left edge: **Instal
     writable, which it is for an admin account) and opened. If it cannot be, the panel offers the release page instead.
 - Videos, clips and settings are kept: they live in the data folder, not in the app.
 - Nothing is downloaded until someone presses **Install now**. `RONBCLIPS_SELF_UPDATE=0` turns the look-up off.
-- The release must have the installer for the computer (the workflow adds both). An update that is a test release
+- The release must have the installer for the computer (the workflow adds Windows and Linux; add the Mac one by hand, see below). An update that is a test release
   (marked as a prerelease) is never offered.
 
 How it fits together: `studio/selfupdate.py` finds, downloads and checks the update and leaves a note
@@ -111,7 +111,8 @@ cd desktop && npm install && npm run dist
 The installer appears in `desktop/dist/`. To run it without packing (development): `cd desktop && npm install && npm start`.
 That starts `python3 -m studio.server` from this folder (set `RONBCLIPS_PYTHON` to use another Python).
 
-On GitHub: pushing a tag like `v1.0.0` (the same version as in `pyproject.toml`) makes the release, builds all installers and adds them to it. Run the **Desktop apps**
+On GitHub: pushing a tag like `v1.0.0` (the same version as in `pyproject.toml`) makes the release, builds the Windows and Linux installers and adds them to it. The Mac app is then built on our own Mac
+with the steps above and added as `RONB-Clips-v1.0.0-macOS-arm64.dmg` (`gh release upload v1.0.0 <file>`). Run the **Desktop apps**
 workflow by hand from the Actions tab to try a build without releasing.
 
 ## Known limits

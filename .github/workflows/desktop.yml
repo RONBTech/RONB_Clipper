@@ -1,7 +1,7 @@
 name: Desktop apps
 
-# Makes the release for a version tag, then builds the Windows, Linux and Mac apps (unsigned, free) and attaches them.
-# Builds the Windows, Linux and Mac apps. They are unsigned (free); the Mac one asks for Open Anyway.
+# Makes the release for a version tag, then builds the Windows and Linux apps (unsigned, free) and attaches them.
+# The Mac app is not built here: it is made on our own Mac and added to the release by hand (docs/desktop.md).
 # Run it by hand from the Actions tab to try a build without releasing: the installers come back as downloads.
 on:
   push:
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04, macos-26]
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,7 +113,6 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: |
             desktop/dist/*.exe
-            desktop/dist/*.dmg
             desktop/dist/*.AppImage
             desktop/dist/*.deb
           if-no-files-found: error
@@ -124,7 +123,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ARCH=$(uname -m); [ "$RUNNER_OS" = "Windows" ] && ARCH=x64
-          for f in desktop/dist/*.exe desktop/dist/*.dmg desktop/dist/*.AppImage desktop/dist/*.deb; do
+          for f in desktop/dist/*.exe desktop/dist/*.AppImage desktop/dist/*.deb; do
             [ -f "$f" ] || continue
             base=$(basename "$f"); ext="${base##*.}"
             cp "$f" "RONB-Clips-${GITHUB_REF_NAME}-${RUNNER_OS}-${ARCH}.${ext}"
