@@ -127,12 +127,12 @@ Gemini, OpenAI, Grok, Groq, OpenRouter, Claude, a local model through Ollama, or
 
 <table>
 <tr>
-<td width="50%"><img src="docs/assets/screen-editor.png" alt="The editor with a timeline"><br><sub><b>The editor.</b> A real timeline, with AI clips, uploads, text and keys in the side panel.</sub></td>
-<td width="50%"><img src="docs/assets/screen-clipping.png" alt="Clipping mode with three windows over one video"><br><sub><b>Clipping mode.</b> Slide windows over a video, then make each one a file.</sub></td>
+<td width="50%"><img src="docs/assets/screen-editor.png" alt="The editor: a vertical video with a title over it, and seven clips on the timeline"><br><sub><b>The editor.</b> A real timeline, with AI clips, uploads, text and keys in the side panel.</sub></td>
+<td width="50%"><img src="docs/assets/screen-clipping.png" alt="Clipping mode with four windows over one film"><br><sub><b>Clipping mode.</b> Slide windows over a video, then make each one a file.</sub></td>
 </tr>
 </table>
 
-<sub>The pictures use a plain test video, so no one else's footage is shown.</sub>
+<sub>Film in the pictures: <i>Tears of Steel</i>, (CC) Blender Foundation | <a href="https://mango.blender.org">mango.blender.org</a>, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>. Cut, cropped and titled in RONB Clips.</sub>
 
 <br>
 
