@@ -4,6 +4,7 @@ import {Badge} from "@astryxdesign/core/Badge";
 import {Button} from "@astryxdesign/core/Button";
 import {Card} from "@astryxdesign/core/Card";
 import {Heading} from "@astryxdesign/core/Heading";
+import {Switch} from "@astryxdesign/core/Switch";
 import {HStack} from "@astryxdesign/core/HStack";
 import {Text} from "@astryxdesign/core/Text";
 import {VStack} from "@astryxdesign/core/VStack";
@@ -25,7 +26,24 @@ export function AssistantsTab() {
   useEffect(() => { load(); const t = setInterval(() => api("/api/assistant").then(setA).catch(() => {}), 10000); return () => clearInterval(t); /* eslint-disable-next-line */ }, []);
   if (!a) return <Text color="secondary">Loading…</Text>;
   const turn = async (on: boolean) => { try { setA(await send("/api/assistant", {on}, "PUT")); } catch (e: any) { app.say(e.message, "bad"); } };
-  const connect = async (which: string, name: string, after: string) => { try { await send(`/api/assistant/connect/${which}`); app.say(`${name} is connected. ${after}`, "ok"); } catch (e: any) { app.say(e.message, "bad"); } };
+  /* One switch per assistant: on connects it (the same as the command below), off removes RONB Clips from it. */
+  const flip = async (which: string, name: string, on: boolean) => {
+    try {
+      if (on) { await send(`/api/assistant/connect/${which}`); app.say(`${name} is connected. Open it again to start.`, "ok"); }
+      else { await send(`/api/assistant/connect/${which}`, undefined, "DELETE"); app.say(`${name} is disconnected.`, "ok"); }
+    } catch (e: any) { app.say(e.message, "bad"); }
+    await load();
+  };
+  const row = (which: string, name: string, connected: boolean, found: boolean, seen: string) => (
+    <HStack key={which} gap={3} align="center" justify="between" wrap="wrap">
+      <VStack gap={1}>
+        <HStack gap={2} align="center"><Heading level={3}>{name}</Heading>{connected ? <Badge variant="success" label="Connected" /> : <Badge variant="neutral" label="Not connected" />}</HStack>
+        <Text color="secondary" size="sm">{seen || (connected ? "Ready. Open it again if it was already running." : found ? "Not connected yet. Turn the switch on." : `${name} wasn't found on this computer. Connect it by hand below.`)}</Text>
+      </VStack>
+      <Switch label={`${name} connection`} isLabelHidden value={connected} isDisabled={!connected && !found} disabledMessage={`${name} wasn't found on this computer.`} changeAction={v => flip(which, name, v)} />
+    </HStack>
+  );
+  const used = (who: string) => a.seen === who && a.seen_at > 0 ? `Used ${ago(a.seen_at)}.` : "";
   const hide = (t: string) => t.replace(a.key, "••••••••");
   return (
     <VStack gap={4}>
@@ -40,20 +58,23 @@ export function AssistantsTab() {
         <Text color="secondary" size="sm">They can add videos, read what is said in them, and make or change clips. They can't post or delete anything, or see your keys and accounts. What is said in a video you ask about is sent to OpenAI or Anthropic, like anything else you show them.</Text>
       </VStack></Card>
       {a.on && <>
+        <Card padding={5}><VStack gap={4}>
+          <Heading level={2}>Connected assistants</Heading>
+          {row("claude", "Claude Code", a.claude_on, a.has_claude, used("claude-code"))}
+          {row("codex", "Codex", a.codex_on, a.has_codex, used("codex-mcp-client"))}
+        </VStack></Card>
         <Card padding={5}><VStack gap={3}>
-          <Heading level={3}>1. Connect Claude Code</Heading>
-          {a.has_claude && <HStack gap={3} align="center" wrap="wrap"><Button label="Connect Claude Code" variant="primary" clickAction={() => connect("claude", "Claude Code", "Open it again to start.")} /><Text color="secondary" size="sm">Or do it yourself:</Text></HStack>}
-          <Text color="secondary" size="sm">Run this once in a terminal:</Text>
+          <Heading level={3}>Connect Claude Code by hand</Heading>
+          <Text color="secondary" size="sm">Run this once in a terminal. If it says "claude: command not found", turn the Claude Code switch above on (it finds the copy inside the Claude app), or install Claude Code first from claude.com/claude-code.</Text>
           <Command text={a.claude} shown={hide(a.claude)} />
         </VStack></Card>
         <Card padding={5}><VStack gap={3}>
-          <Heading level={3}>Or connect Codex</Heading>
-          {a.has_codex && <HStack gap={3} align="center" wrap="wrap"><Button label="Connect Codex" variant="primary" clickAction={() => connect("codex", "Codex", "Open it again to start.")} /><Text color="secondary" size="sm">Or do it yourself:</Text></HStack>}
+          <Heading level={3}>Connect Codex by hand</Heading>
           <Text color="secondary" size="sm">Paste this at the end of the file {a.codex_file}</Text>
           <Command text={a.codex} shown={hide(a.codex)} />
         </VStack></Card>
         <Card padding={5}><VStack gap={3}>
-          <Heading level={3}>2. Ask for clips</Heading>
+          <Heading level={3}>Ask for clips</Heading>
           <Text color="secondary">Keep RONB Clips open, start Claude Code or Codex, and ask for something like:</Text>
           <VStack gap={2}>{ASK.map(x => <Command key={x} text={x} />)}</VStack>
         </VStack></Card>

@@ -286,6 +286,8 @@ class AssistantView(BaseModel):
     codex_file: str = ""
     has_claude: bool = False
     has_codex: bool = False
+    claude_on: bool = False
+    codex_on: bool = False
     seen: str = ""
     seen_at: float = 0
 

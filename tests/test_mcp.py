@@ -178,6 +178,41 @@ check("the old entry is replaced", wrote["mcp_servers"]["ronb-clips"]["http_head
 check("and the file as it was is kept beside it", (toml.parent / "config.toml.before-ronb-clips").is_file())
 c.post("/api/assistant/connect/codex", json={})
 check("connecting twice leaves one entry", toml.read_text().count("[mcp_servers.ronb-clips]"), 1)
+
+# which ones are connected, and turning each off again
+state = c.get("/api/assistant").json()
+check("Codex shows as connected, Claude Code does not yet", (state["codex_on"], state["claude_on"]), (True, False))
+claude_dir = Path(tempfile.mkdtemp(prefix="pc-claude-"))
+os.environ["CLAUDE_CONFIG_DIR"] = str(claude_dir)
+(claude_dir / ".claude.json").write_text(
+    json.dumps({"mcpServers": {"ronb-clips": {"type": "http", "headers": {"Authorization": f"Bearer {mcp.key()}"}}}})
+)
+check("Claude Code shows as connected with the current key", c.get("/api/assistant").json()["claude_on"], True)
+(claude_dir / ".claude.json").write_text(
+    json.dumps({"mcpServers": {"ronb-clips": {"type": "http", "headers": {"Authorization": "Bearer an-older-key"}}}})
+)
+check("an entry with an older key does not count", c.get("/api/assistant").json()["claude_on"], False)
+(claude_dir / ".claude.json").write_text(
+    json.dumps({"mcpServers": {"ronb-clips": {"type": "http", "headers": {"Authorization": f"Bearer {mcp.key()}"}}}})
+)
+fake = claude_dir / "claude"
+fake.write_text(f'#!/bin/sh\necho \'{{"mcpServers": {{}}}}\' > "{claude_dir}/.claude.json"\n')
+fake.chmod(0o755)
+mcp._find_claude = lambda: str(fake)
+check("Claude Code can be turned off", c.delete("/api/assistant/connect/claude").status_code, 200)
+check("...and then shows as not connected", c.get("/api/assistant").json()["claude_on"], False)
+check("Codex can be turned off", c.delete("/api/assistant/connect/codex").status_code, 200)
+after = tomllib.loads(toml.read_text())
+check(
+    "...its own entry goes, the rest stays",
+    ("ronb-clips" in after["mcp_servers"], after["mcp_servers"]["other"]["url"], after["model"]),
+    (False, "keep", "x"),
+)
+check("...and it shows as not connected", c.get("/api/assistant").json()["codex_on"], False)
+check("an unknown assistant is a 404", c.delete("/api/assistant/connect/other").status_code, 404)
+c.post("/api/assistant/connect/codex", json={})
+mcp._find_claude = lambda: ""
+check("turning off a missing Claude Code is explained", c.delete("/api/assistant/connect/claude").status_code, 400)
 mcp._find_claude = lambda: ""
 check("a missing Claude Code is explained", c.post("/api/assistant/connect/claude", json={}).status_code, 400)
 

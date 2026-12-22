@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import threading
 import time
+import tomllib
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -106,9 +107,82 @@ def _codex_file() -> Path:
 
 
 def _find_claude() -> str:
-    """The claude program. An app opened from a menu does not always know the folders a terminal does."""
+    """The claude program. An app opened from a menu does not always know the folders a terminal does, and someone who
+    only has the Claude desktop app has no `claude` command at all: the app keeps its own copy in its own folder."""
     places = [Path.home() / ".local/bin", Path.home() / ".claude/local", Path("/usr/local/bin"), Path("/opt/homebrew/bin")]
-    return shutil.which("claude") or next((str(p / "claude") for p in places if (p / "claude").is_file()), "")
+    found = shutil.which("claude") or next((str(p / "claude") for p in places if (p / "claude").is_file()), "")
+    if found:
+        return found
+    roots = [Path.home() / ".config/Claude/claude-code", Path.home() / "Library/Application Support/Claude/claude-code"]
+    if os.environ.get("APPDATA"):
+        roots.append(Path(os.environ["APPDATA"]) / "Claude/claude-code")
+    copies = [f for r in roots if r.is_dir() for pattern in ("*/*/claude", "*/*/claude.exe") for f in r.glob(pattern) if f.is_file()]
+    return str(max(copies, key=lambda f: f.stat().st_mtime)) if copies else ""
+
+
+def _without_ours(text: str) -> str:
+    """Codex's settings file without RONB Clips's own entry. The rest of the file stays as it is."""
+    kept, ours = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith("["):
+            ours = bool(re.match(rf"\s*\[mcp_servers\.[\"']?{NAME}[\"']?[.\]]", line))
+        if not ours:
+            kept.append(line)
+    return "\n".join(kept).rstrip()
+
+
+def _claude_file() -> Path:
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+
+
+def claude_connected(secret: str) -> bool:
+    """Does Claude Code have RONB Clips, with the key that is valid now? (An entry with an older key does not count.)"""
+    try:
+        entry = (json.loads(_claude_file().read_text(encoding="utf-8")).get("mcpServers") or {}).get(NAME)
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(secret and isinstance(entry, dict) and secret in json.dumps(entry.get("headers") or {}))
+
+
+def codex_connected(secret: str) -> bool:
+    try:
+        entry = (tomllib.loads(_codex_file().read_text(encoding="utf-8")).get("mcp_servers") or {}).get(NAME)
+    except (OSError, ValueError, AttributeError):
+        return False
+    return bool(secret and isinstance(entry, dict) and secret in json.dumps(entry.get("http_headers") or {}))
+
+
+def disconnect_codex():
+    f = _codex_file()
+    if not f.is_file():
+        return
+    old = f.read_text(encoding="utf-8")
+    secretfile.write_private(f.with_name("config.toml.before-ronb-clips"), old.encode())
+    text = _without_ours(old)
+    secretfile.write_private(f, (text + "\n" if text else "").encode())
+
+
+def disconnect_claude():
+    program = _find_claude()
+    if not program:
+        raise HTTPException(400, "Claude Code wasn't found on this computer. Remove it there with: claude mcp remove --scope user " + NAME)
+    env = {
+        k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH") and not k.startswith("RONBCLIPS_")
+    }
+    try:
+        done = subprocess.run(
+            [program, "mcp", "remove", "--scope", "user", NAME],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env=env,
+            cwd=str(Path.home()),
+            creationflags=media.NO_WINDOW,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        raise HTTPException(500, "Claude Code didn't answer. Remove it there with: claude mcp remove --scope user " + NAME) from e
+    if done.returncode and claude_connected(key()):
+        raise HTTPException(500, "Claude Code didn't let go of it. Remove it there with: claude mcp remove --scope user " + NAME)
 
 
 def connect_codex(secret: str):
@@ -117,13 +191,7 @@ def connect_codex(secret: str):
     old = f.read_text(encoding="utf-8") if f.is_file() else ""
     if old:
         secretfile.write_private(f.with_name("config.toml.before-ronb-clips"), old.encode())
-    kept, ours = [], False
-    for line in old.splitlines():
-        if line.lstrip().startswith("["):
-            ours = bool(re.match(rf"\s*\[mcp_servers\.[\"']?{NAME}[\"']?[.\]]", line))
-        if not ours:
-            kept.append(line)
-    text = "\n".join(kept).rstrip()
+    text = _without_ours(old)
     f.parent.mkdir(parents=True, exist_ok=True)
     secretfile.write_private(f, ((text + "\n\n" if text else "") + codex_block(secret)).encode())
 
@@ -159,6 +227,8 @@ def get_assistant():
         "codex": codex_block(secret) if secret else "",
         "codex_file": str(_codex_file()),
         "has_claude": bool(_find_claude()),
+        "claude_on": claude_connected(secret),
+        "codex_on": codex_connected(secret),
         "has_codex": bool(shutil.which("codex")) or _codex_file().parent.is_dir(),
         "seen": _seen["name"],
         "seen_at": _seen["at"],
@@ -189,6 +259,25 @@ def connect(request: Request, which: str):
             connect_codex(secret)
         except (OSError, UnicodeDecodeError) as e:
             raise HTTPException(500, "Codex's settings file couldn't be changed. Copy the text into it instead.") from e
+    else:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@router.delete("/api/assistant/connect/{which}", response_model=OkView)
+def disconnect(request: Request, which: str):
+    from .settings import on_this_computer
+
+    common.throttle("assistant:" + ctx.uid(), 20, 600)
+    if not on_this_computer(request):
+        raise HTTPException(400, "This only works on the computer RONB Clips runs on.")
+    if which == "claude":
+        disconnect_claude()
+    elif which == "codex":
+        try:
+            disconnect_codex()
+        except (OSError, UnicodeDecodeError) as e:
+            raise HTTPException(500, "Codex's settings file couldn't be changed. Remove the RONB Clips entry from it yourself.") from e
     else:
         raise HTTPException(404)
     return {"ok": True}
