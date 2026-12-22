@@ -4,17 +4,20 @@ A project holds the files its owner brought in (video, pictures, sound) and a ti
 when. Nothing is decided for them: they cut, place and Export, and ffmpeg makes exactly that. "Show Potential Clips"
 is the one AI step: it listens to a video and asks the AI which stretches are worth cutting out. It only suggests.
 
-Everything is kept in the owner's data folder, under editor/<project>/. The timeline has four kinds of thing:
+Everything is kept in the owner's data folder, under editor/<project>/. The timeline has five kinds of thing:
 
     main      video and pictures that play one after another, with no gaps
     overlays  pictures or video laid on top, from a moment to a moment
+    shapes    drawn objects with keyframes, above the overlays (see shapes.py)
     texts     words on screen
     sounds    music or voice added underneath
 """
 
 from __future__ import annotations
 
+import io
 import json
+import math
 import os
 import re
 import secrets
@@ -28,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from . import brain, captions, config, ctx, jobs, logs, media, render, roman, safe, speech, usage
+from . import brain, captions, config, ctx, jobs, logs, media, render, roman, safe, shapes, speech, usage
 from .media import NO_WINDOW
 
 SHAPES = {
@@ -75,9 +78,25 @@ SOUND = {".mp3", ".wav", ".m4a", ".aac", ".ogg"}
 # what ffprobe may say a file is. Anything else (a playlist dressed up as a video, say) is turned away
 FORMATS = ("mov,", "matroska", "mp3", "wav", "ogg", "aac")
 PLAYS_IN_BROWSER = {"h264", "vp8", "vp9", "av1"}
-LIMITS = {"main": 100, "overlays": 30, "texts": 30, "sounds": 100}
+LIMITS = {"main": 100, "overlays": 30, "shapes": 60, "texts": 30, "sounds": 100}
+# how one clip can give way to the next: our name -> (ffmpeg's name, the name shown). The page draws the same ones
+TRANSITIONS = {
+    "dissolve": ("fade", "Dissolve"),
+    "black": ("fadeblack", "Through black"),
+    "white": ("fadewhite", "Flash white"),
+    "wipeleft": ("wipeleft", "Wipe left"),
+    "wiperight": ("wiperight", "Wipe right"),
+    "wipeup": ("wipeup", "Wipe up"),
+    "wipedown": ("wipedown", "Wipe down"),
+    "slideleft": ("slideleft", "Push left"),
+    "slideright": ("slideright", "Push right"),
+    "slideup": ("slideup", "Push up"),
+    "slidedown": ("slidedown", "Push down"),
+    "circle": ("circleopen", "Circle"),
+}
+SPEEDS = (0.1, 10)
 MAX_KEYS = 60  # keyframes on one item
-SIZE_RANGE = {"main": (1, 4), "overlays": (0.05, 2), "texts": (30, 220)}  # what a keyframe's size means, per kind
+SIZE_RANGE = {"main": (1, 4), "overlays": (0.05, 2), "shapes": (0.005, 4), "texts": (30, 220)}  # what a keyframe's size means, per kind
 EASES = ("in", "out", "inout", "outin")  # how the move from a keyframe to the next goes; none of these: at one speed
 MAX_ASSETS = 100
 EXPORT_SECONDS = 3600
@@ -111,7 +130,9 @@ def folder(pid: str) -> Path:
 
 def _read(pid: str) -> dict:
     try:
-        return json.loads((folder(pid) / "project.json").read_text(encoding="utf-8"))
+        project = json.loads((folder(pid) / "project.json").read_text(encoding="utf-8"))
+        project["timeline"].setdefault("shapes", [])  # made before there were shapes
+        return project
     except (OSError, ValueError) as error:
         raise KeyError(pid) from error
 
@@ -135,7 +156,15 @@ def _change(pid: str, fn) -> dict:
 
 
 def empty_timeline() -> dict:
-    return {"shape": "9:16", "main": [], "overlays": [], "texts": [], "sounds": [], "captions": {"on": False, "style": "bounce"}}
+    return {
+        "shape": "9:16",
+        "main": [],
+        "overlays": [],
+        "shapes": [],
+        "texts": [],
+        "sounds": [],
+        "captions": {"on": False, "style": "bounce"},
+    }
 
 
 def _name(value, fallback: str) -> str:
@@ -207,8 +236,16 @@ def formats() -> dict:
     return {"video": usable(VIDEO_FORMATS), "audio": usable(AUDIO_FORMATS)}
 
 
-def save(pid: str, timeline=None, name=None) -> dict:
+class Newer(Exception):
+    """The project was changed from outside (by an assistant) after the page last read it."""
+
+
+def save(pid: str, timeline=None, name=None, outside: int | None = None) -> dict:
+    """`outside`: how many changes from outside the page knows of. If there are more, its timeline is an old one."""
+
     def change(project):
+        if timeline is not None and outside is not None and outside < project.get("outside", 0):
+            raise Newer
         if name is not None:
             project["name"] = _name(name, project["name"])
         if timeline is not None:
@@ -225,6 +262,34 @@ def delete(pid: str):
 
 
 # ---------------------------------------------------------------- the timeline, checked
+
+
+def _colour(value) -> str:
+    return value.lower() if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else ""
+
+
+def _outlines(raw) -> list:
+    """A drawing's own outlines, each checked to be one that can be drawn."""
+    out = []
+    for x in raw[:40] if isinstance(raw, list) else []:
+        d = x.get("d") if isinstance(x, dict) else x
+        if not isinstance(d, str) or not 3 < len(d) <= 8000:
+            continue
+        try:
+            points = [p for p, _ in shapes.flat(d)]
+        except (ValueError, OverflowError) as error:
+            raise Problem(str(error)) from error
+        if any(not np.isfinite(p).all() or abs(p).max() > 1000 for p in points):
+            raise Problem("An outline goes too far outside its box (0 to 100).")
+        one: dict = {"d": d}
+        if isinstance(x, dict):
+            for key in ("fill", "stroke"):
+                if key in x:
+                    one[key] = _colour(x[key])
+            if "line" in x:
+                one["line"] = _num(x["line"], 0, 200, 0)
+        out.append(one)
+    return out
 
 
 def _num(value, low: float, high: float, fallback: float) -> float:
@@ -258,28 +323,56 @@ def clean_timeline(raw, assets: list) -> dict:
     def ident(x):
         return str(x.get("id") or "") if re.fullmatch(r"[\w\-]{1,24}", str(x.get("id") or "")) else secrets.token_hex(4)
 
+    def pace(x, asset):
+        """How fast it plays. `len` is always how long it lasts on the timeline."""
+        speed = _num(x.get("speed"), *SPEEDS, 1)
+        return {"speed": speed} if asset["kind"] != "image" and speed != 1 else {}
+
+    def look(x):
+        """Turned, see-through, fading and belonging to a group: only what isn't the usual."""
+        extra: dict = {}
+        if turned := _num(x.get("rotate"), -3600, 3600, 0):
+            extra["rotate"] = turned
+        if (solid := _num(x.get("opacity"), 0, 1, 1)) != 1:
+            extra["opacity"] = solid
+        if fade := _num(x.get("fade"), 0, 3, 0):
+            extra["fade"] = fade
+        return extra | grouped(x)
+
+    def grouped(x):
+        return {"group": x["group"]} if re.fullmatch(r"[\w\-]{1,24}", str(x.get("group") or "")) else {}
+
     def piece(x, asset):
         """Where in its own file an item starts, and for how long."""
         if asset["kind"] == "image":
             return 0.0, _num(x.get("len"), 0.1, 600, 4)
         start = _num(x.get("in"), 0, max(0, asset["duration"] - 0.1), 0)
-        rest = max(0.1, round(asset["duration"] - start, 3))
+        rest = max(0.1, round((asset["duration"] - start) / (pace(x, asset).get("speed") or 1), 3))
         return start, _num(x.get("len"), 0.1, rest, rest)
 
     def keys(x, kind):
-        """Keyframes: where an item is, and how big, at moments counted from its own start."""
+        """Keyframes: where an item is, and how big, at moments counted from its own start. What one leaves out is as
+        the item has it. Things on top may come from outside the frame."""
         got = x.get("keys")
         low, high = SIZE_RANGE[kind]
+        left, right = (0, 1) if kind == "main" else (-1, 2)
+        size = x.get({"main": "zoom", "texts": "size"}.get(kind, "w"))
+        usual = _num(size, low, high, {"main": 1, "overlays": 0.6, "shapes": 0.3, "texts": 80}[kind])
         found = {}
         for k in got[:MAX_KEYS] if isinstance(got, list) else []:
             if isinstance(k, dict):
                 at = _num(k.get("t"), 0, 36000, 0)
                 found[at] = {
                     "t": at,
-                    "x": _num(k.get("x"), 0, 1, 0.5),
-                    "y": _num(k.get("y"), 0, 1, 0.5),
-                    "s": _num(k.get("s"), low, high, low),
+                    "x": _num(k.get("x", x.get("x")), left, right, 0.5),
+                    "y": _num(k.get("y", x.get("y")), left, right, 0.5),
+                    "s": _num(k.get("s"), low, high, usual),
                 }
+                if kind != "main" and "r" in k:
+                    found[at]["r"] = _num(k["r"], -3600, 3600, 0)
+                for name in ("o", "d", "p") if kind == "shapes" else ():
+                    if name in k:
+                        found[at][name] = _num(k[name], 0, 1, 1)
                 if k.get("e") in EASES:
                     found[at]["e"] = k["e"]
         return {"keys": [found[at] for at in sorted(found)]} if found else {}
@@ -293,7 +386,7 @@ def clean_timeline(raw, assets: list) -> dict:
                 out["main"].append({"id": ident(x), "gap": True, "asset": "", "len": length})
             continue
         asset = have.get(x.get("asset"))
-        if not asset or asset["kind"] == "audio":
+        if not asset or asset["kind"] in ("audio", "anim"):  # an animation is see-through: it only goes on top
             continue
         start, length = piece(x, asset)
         out["main"].append(
@@ -307,9 +400,15 @@ def clean_timeline(raw, assets: list) -> dict:
                 "y": _num(x.get("y"), 0, 1, 0.5),
                 "zoom": _num(x.get("zoom"), 1, 4, 1),
                 "volume": _num(x.get("volume"), 0, 2, 1),
+                **pace(x, asset),
+                **grouped(x),
                 **keys(x, "main"),
             }
         )
+        change = x.get("transition")
+        if isinstance(change, dict) and change.get("kind") in TRANSITIONS and len(out["main"]) > 1:
+            longest = min(3, out["main"][-1]["len"], out["main"][-2]["len"])
+            out["main"][-1]["transition"] = {"kind": change["kind"], "len": _num(change.get("len"), 0.1, max(0.1, longest), 0.5)}
     while out["main"] and out["main"][-1].get("gap"):  # nothing comes after it, so it isn't a gap
         out["main"].pop()
     for x in items("overlays"):
@@ -328,9 +427,48 @@ def clean_timeline(raw, assets: list) -> dict:
                 "y": _num(x.get("y"), 0, 1, 0.3),
                 "w": _num(x.get("w"), 0.05, 2, 0.5),
                 "volume": _num(x.get("volume"), 0, 2, 0),
+                **({"h": _num(x.get("h"), 0.05, 1, 1)} if x.get("h") else {}),  # a box the picture is cropped to fill
+                **pace(x, asset),
+                **look(x),
                 **keys(x, "overlays"),
             }
         )
+    for x in items("shapes"):
+        kind = x.get("shape") if x.get("shape") in shapes.KINDS else "rect"
+        own = _outlines(x.get("paths")) if kind == "drawing" else []
+        if kind == "drawing" and not own:
+            continue
+        usual = 1 if kind in ("rect", "drawing") else shapes.READY[kind]["ratio"]
+        fill, stroke = _colour(x.get("fill")), _colour(x.get("stroke"))
+        shape = {
+            "id": ident(x),
+            "shape": kind,
+            "name": _name(str(x.get("name") or ""), ""),
+            "start": _num(x.get("start"), 0, 36000, 0),
+            "len": _num(x.get("len"), 0.1, 36000, 3),
+            "x": _num(x.get("x"), -1, 2, 0.5),
+            "y": _num(x.get("y"), -1, 2, 0.5),
+            "w": _num(x.get("w"), 0.005, 4, 0.3),
+            "ratio": _num(x.get("ratio"), 0.01, 20, usual),  # its height as a share of its width
+            "fill": fill,
+            "stroke": stroke if fill or stroke or any(o.get("fill") or o.get("stroke") for o in own) else "#ffffff",
+            "line": _num(x.get("line"), 0, 200, 10),  # pixels, on a picture 1080 across its shorter side
+            "dash": x.get("dash") if x.get("dash") in shapes.DASHES else "solid",
+            **({"paths": own} if own else {}),
+            **({"radius": _num(x.get("radius"), 0, 0.5, 0)} if kind == "rect" else {}),
+            **({"shadow": True} if x.get("shadow") else {}),
+            **({"draw": _num(x.get("draw"), 0, 1, 1)} if x.get("draw") is not None else {}),
+            **look(x),
+            **keys(x, "shapes"),
+        }
+        if x.get("along"):  # it travels along another shape's line; the usual is all the way
+            shape |= {"along": str(x["along"])[:24], "turn": x.get("turn") is not False, "travel": _num(x.get("travel"), 0, 1, 1)}
+        out["shapes"].append(shape)
+    known = {x["id"] for x in out["shapes"]}
+    for shape in out["shapes"]:
+        if shape.get("along") and (shape["along"] not in known or shape["along"] == shape["id"]):
+            for key in ("along", "turn", "travel"):
+                shape.pop(key)
     for x in items("texts"):
         words = re.sub(r"[\x00-\x09\x0b-\x1f\x7f]+", " ", str(x.get("text") or ""))[:200]
         out["texts"].append(
@@ -343,6 +481,7 @@ def clean_timeline(raw, assets: list) -> dict:
                 "y": _num(x.get("y"), 0, 1, 0.2),
                 "size": _num(x.get("size"), 30, 220, 80),
                 "style": "outline" if x.get("style") == "outline" else "box",
+                **look(x),
                 **keys(x, "texts"),
             }
         )
@@ -359,6 +498,8 @@ def clean_timeline(raw, assets: list) -> dict:
                 "len": length,
                 "start": _num(x.get("start"), 0, 36000, 0),
                 "volume": _num(x.get("volume"), 0, 2, 1),
+                **pace(x, asset),
+                **grouped(x),
             }
         )
     return out
@@ -476,6 +617,88 @@ def _make_proxy(pid: str, aid: str):
             _change(pid, change)
         except KeyError:
             pass  # the project was deleted meanwhile
+
+
+# ---------------------------------------------------------------- animations the AI wrote (see editor_ai.py)
+# An animation is a file of its own kind: its code, and, once the page has drawn it, a see-through video of it.
+
+ANIM_FPS = 30
+
+
+def animation_records(animations: list, shape: str) -> list:
+    """New animations as files of the project: {id, name, duration, code} each. Their pictures are drawn later."""
+    width, height = SHAPES[shape]
+    return [
+        {
+            "id": a["id"],
+            "kind": "anim",
+            "name": _name(a["name"], a["id"]),
+            "file": f"{a['id']}.mov",
+            "code": a["code"],
+            "duration": round(a["duration"], 3),
+            "width": width,
+            "height": height,
+            "has_audio": False,
+            "codec": "",
+            "ready": False,
+        }
+        for a in animations
+    ]
+
+
+def add_animations(pid: str, records: list) -> dict:
+    def change(project):
+        if len(project["assets"]) + len(records) > MAX_ASSETS:
+            raise Problem(f"A project holds at most {MAX_ASSETS} files. Remove some in Uploads.")
+        project["assets"] += records
+
+    return _change(pid, change)
+
+
+def frame_count(asset: dict) -> int:
+    return max(1, round(asset["duration"] * ANIM_FPS))
+
+
+def add_frames(pid: str, aid: str, frames: list):
+    """Drawn pictures from the page: (number, PNG bytes)."""
+    asset = _asset(_read(pid), aid)
+    if asset["kind"] != "anim":
+        raise Problem("This isn't an animation.")
+    d = folder(pid) / "assets" / f"{aid}.frames"
+    d.mkdir(exist_ok=True)
+    for number, data in frames:
+        if not 0 <= number < frame_count(asset) or len(data) > 8 * 1024 * 1024:
+            raise Problem("That picture doesn't belong to this animation.")
+        try:
+            with Image.open(io.BytesIO(data)) as picture:
+                if picture.format != "PNG" or picture.size != (asset["width"], asset["height"]):
+                    raise Problem("That picture doesn't belong to this animation.")
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
+            raise Problem("That picture can't be read.") from error
+        (d / f"{number:05d}.png").write_bytes(data)
+
+
+def finish_animation(pid: str, aid: str) -> dict:
+    """Every picture is in: make the see-through video the export lays on top."""
+    asset = _asset(_read(pid), aid)
+    d = folder(pid) / "assets" / f"{aid}.frames"
+    count = frame_count(asset) if asset["kind"] == "anim" else 0
+    if not count or any(not (d / f"{n:05d}.png").is_file() for n in range(count)):
+        raise Problem("The animation wasn't drawn completely. Try again.")
+    out = folder(pid) / "assets" / asset["file"]
+    command = ["ffmpeg", "-y", "-v", "error", "-protocol_whitelist", "file", "-framerate", str(ANIM_FPS), "-i", str(d / "%05d.png")]
+    media.run([*command, "-c:v", "qtrle", "-pix_fmt", "argb", str(out)], timeout=EXPORT_SECONDS)
+    with Image.open(d / f"{count // 2:05d}.png") as opened:
+        picture = opened.convert("RGBA")
+    picture = Image.alpha_composite(Image.new("RGBA", picture.size, "#222222"), picture)
+    picture.thumbnail((240, 240))
+    picture.save(folder(pid) / "assets" / f"{aid}.thumb.png")
+    shutil.rmtree(d, ignore_errors=True)
+
+    def change(project):
+        _asset(project, aid)["ready"] = True
+
+    return _change(pid, change)
 
 
 def import_video(pid: str, path: str, name: str) -> dict:
@@ -603,7 +826,10 @@ def remove_asset(pid: str, aid: str) -> dict:
 
     project = _change(pid, change)
     for f in (folder(pid) / "assets").glob(f"{aid}.*"):
-        f.unlink(missing_ok=True)
+        if f.is_dir():  # an animation that was still being drawn
+            shutil.rmtree(f, ignore_errors=True)
+        else:
+            f.unlink(missing_ok=True)
     return project
 
 
@@ -784,9 +1010,12 @@ def _spoken(pid: str, project: dict, timeline: dict, say) -> list:
             if asset["id"] not in heard:
                 got = _listen(pid, asset, "", lambda stage, progress: say("Writing the captions", 0.05))
                 heard[asset["id"]] = roman.words(got["words"], got["lang"])
-            start, end = item["in"], item["in"] + item["len"]
+            speed = item.get("speed", 1)
+            start, end = item["in"], item["in"] + item["len"] * speed
             out += [
-                dict(w, s=w["s"] - start + at, e=min(w["e"], end) - start + at) for w in heard[asset["id"]] if start <= w["s"] < end - 0.05
+                dict(w, s=(w["s"] - start) / speed + at, e=(min(w["e"], end) - start) / speed + at)
+                for w in heard[asset["id"]]
+                if start <= w["s"] < end - 0.05
             ]
         at += item["len"]
     return out
@@ -796,7 +1025,7 @@ def _length(t: dict) -> float:
     """How long the finished file is: as long as the video track, or without one, as the last thing on any other."""
     if t["main"]:
         return round(sum(x["len"] for x in t["main"]), 3)
-    return round(max((x["start"] + x["len"] for key in ("overlays", "texts", "sounds") for x in t[key]), default=0), 3)
+    return round(max((x["start"] + x["len"] for key in ("overlays", "shapes", "texts", "sounds") for x in t.get(key, [])), default=0), 3)
 
 
 def caption_screen(shape: str) -> tuple:
@@ -820,6 +1049,20 @@ def _eased(ease: str | None, part: str) -> str:
     if ease == "outin":  # slow in the middle
         return f"(0.5+4*pow({part}-0.5,3))"
     return part
+
+
+def _tempo(speed: float) -> str:
+    """ffmpeg filters that play sound faster or slower without changing its pitch. One filter does up to twice as fast."""
+    out = []
+    while speed > 2:
+        out.append("atempo=2")
+        speed /= 2
+    while speed < 0.5:
+        out.append("atempo=0.5")
+        speed *= 2
+    if abs(speed - 1) > 0.001:
+        out.append(f"atempo={speed:.5f}")
+    return "".join(f"{x}," for x in out)
 
 
 def _curve(keys: list, prop: str, when: str) -> str:
@@ -850,6 +1093,8 @@ def build(pid: str, project: dict, work: Path, words: list, picture: bool = True
     audible = False
 
     def bring(asset: dict, flatten: bool = False) -> str:
+        if asset["kind"] == "anim" and not asset.get("ready"):
+            raise Problem(f'The animation "{asset["name"]}" is still being drawn. Try again in a moment.')
         source = path_of(pid, asset)
         name = asset["id"] + ("f" if flatten else "") + source.suffix
         if not (work / name).exists():
@@ -876,50 +1121,79 @@ def build(pid: str, project: dict, work: Path, words: list, picture: bool = True
     def silence(i: int, length: float):
         graph.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={length}[a{i}]")
 
+    def paced(k: int, speed: float) -> str:
+        """The picture of input `k`, played at its speed."""
+        return f"[{k}:v]" + (f"setpts=(PTS-STARTPTS)/{speed}," if speed != 1 else "")
+
+    def screen(k: int, item: dict, length: float, out: str, gone: float = 0):
+        """A clip on the whole screen for `length` seconds, starting `gone` seconds into it."""
+        end = f"setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={length},trim=duration={length},setpts=PTS-STARTPTS[{out}]"
+        if k < 0:
+            graph.append(f"color=c=black:s={width}x{height}:r={fps},{end}")
+            return
+        source, moving = paced(k, item.get("speed", 1)), item.get("keys")
+        if moving:  # it travels and grows: laid on a black screen, placed afresh for every frame
+            when = f"(t+{gone})" if gone else "t"
+            grow = f"max({width}/iw,{height}/ih)*({_curve(moving, 's', when)})"
+            graph.append(f"color=c=black:s={width}x{height}:r={fps}:d={length}[g{out}]")
+            graph.append(f"{source}fps={fps},setpts=PTS-STARTPTS,scale=w='2*ceil(iw*{grow}/2)':h='2*ceil(ih*{grow}/2)':eval=frame[s{out}]")
+            place = f"x='-(w-W)*({_curve(moving, 'x', when)})':y='-(h-H)*({_curve(moving, 'y', when)})'"
+            graph.append(f"[g{out}][s{out}]overlay={place}:eval=frame,{end}")
+        elif item["fit"] == "fit":  # all of it, with a blurred copy filling the rest
+            graph.append(f"{source}fps={fps},split=2[b{out}][f{out}]")
+            graph.append(
+                f"[b{out}]scale={width // 4}:{height // 4}:force_original_aspect_ratio=increase,crop={width // 4}:{height // 4},"
+                f"boxblur=6:2,eq=brightness=-0.14,scale={width}:{height}[g{out}]"
+            )
+            graph.append(f"[f{out}]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[s{out}]")
+            graph.append(f"[g{out}][s{out}]overlay=(W-w)/2:(H-h)/2,{end}")
+        else:  # filling the screen, moved and enlarged as chosen
+            grow = f"max({width}/iw,{height}/ih)*{item['zoom']}"
+            graph.append(
+                f"{source}fps={fps},scale=w='2*ceil(iw*{grow}/2)':h='2*ceil(ih*{grow}/2)',"
+                f"crop={width}:{height}:x='(iw-ow)*{item['x']}':y='(ih-oh)*{item['y']}',{end}"
+            )
+
     main = t["main"] or [{"gap": True, "len": total}]
+    leaving: list = []  # sound of clips that are still heard while the next one comes in: (input, clip, when, how long)
+    at = 0.0
     for i, item in enumerate(main):
         length = item["len"]
         asset = None if item.get("gap") else _asset(project, item["asset"])
         speaks = bool(asset and asset["kind"] == "video" and asset["has_audio"] and item["volume"] > 0)
-        end = f"setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration={length},trim=duration={length},setpts=PTS-STARTPTS[v{i}]"
-        if asset is None:
+        speed = item.get("speed", 1)
+        k = -1
+        if asset and (picture or speaks):
+            k = add(bring(asset, flatten=asset["kind"] == "image"), asset["kind"], item["in"], length * speed)
+        change = item.get("transition") if i else None
+        if picture:
+            screen(k, item, length, f"n{i}" if change else f"v{i}")
+        softly = ""
+        if change:
+            # The clip before plays on underneath while this one comes in, so nothing on the timeline shifts. At the end
+            # of its file it stands still.
+            took, before = min(change["len"], length), main[i - 1]
+            old = None if before.get("gap") else _asset(project, before["asset"])
+            j, used = -1, 0.0
+            if old:
+                used = before["in"] + before["len"] * before.get("speed", 1)
+                speaking = sound and old["kind"] == "video" and old["has_audio"] and before["volume"] > 0 and old["duration"] - used > 0.05
+                if picture or speaking:
+                    last = used if old["kind"] == "image" else max(0, min(used, old["duration"] - 0.12))
+                    j = add(bring(old, flatten=old["kind"] == "image"), old["kind"], last, took * before.get("speed", 1))
+                if speaking:
+                    leaving.append((j, before, at, took))
             if picture:
-                graph.append(f"color=c=black:s={width}x{height}:r={fps},{end}")
-            if sound:
-                silence(i, length)
-            continue
-        if not picture and not speaks:
-            silence(i, length)
-            continue
-        k = add(bring(asset, flatten=asset["kind"] == "image"), asset["kind"], item["in"], length)
-        moving = item.get("keys")
-        if not picture:
-            pass
-        elif moving:  # it travels and grows: laid on a black screen, placed afresh for every frame
-            grow = f"max({width}/iw,{height}/ih)*({_curve(moving, 's', 't')})"
-            graph.append(f"color=c=black:s={width}x{height}:r={fps}:d={length}[g{i}]")
-            graph.append(f"[{k}:v]fps={fps},setpts=PTS-STARTPTS,scale=w='2*ceil(iw*{grow}/2)':h='2*ceil(ih*{grow}/2)':eval=frame[s{i}]")
-            graph.append(
-                f"[g{i}][s{i}]overlay=x='-(w-W)*({_curve(moving, 'x', 't')})':y='-(h-H)*({_curve(moving, 'y', 't')})':eval=frame,{end}"
-            )
-        elif item["fit"] == "fit":  # all of it, with a blurred copy filling the rest
-            graph.append(f"[{k}:v]fps={fps},split=2[b{i}][f{i}]")
-            graph.append(
-                f"[b{i}]scale={width // 4}:{height // 4}:force_original_aspect_ratio=increase,crop={width // 4}:{height // 4},"
-                f"boxblur=6:2,eq=brightness=-0.14,scale={width}:{height}[g{i}]"
-            )
-            graph.append(f"[f{i}]scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2[s{i}]")
-            graph.append(f"[g{i}][s{i}]overlay=(W-w)/2:(H-h)/2,{end}")
-        else:  # filling the screen, moved and enlarged as chosen
-            grow = f"max({width}/iw,{height}/ih)*{item['zoom']}"
-            graph.append(
-                f"[{k}:v]fps={fps},scale=w='2*ceil(iw*{grow}/2)':h='2*ceil(ih*{grow}/2)',"
-                f"crop={width}:{height}:x='(iw-ow)*{item['x']}':y='(ih-oh)*{item['y']}',{end}"
-            )
+                screen(j, before, took, f"p{i}", before["len"])
+                same = f"fps={fps},settb=1/{fps}"
+                graph.append(f"[p{i}]{same}[q{i}];[n{i}]{same}[r{i}]")
+                graph.append(f"[q{i}][r{i}]xfade=transition={TRANSITIONS[change['kind']][0]}:duration={took}:offset=0,settb=AVTB[v{i}]")
+            softly = f"afade=t=in:d={took},"
+        at = round(at + length, 3)
         if sound and speaks:
             audible = True
             graph.append(
-                f"[{k}:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,volume={item['volume']},"
+                f"[{k}:a]aresample=48000:async=1:first_pts=0,aformat=channel_layouts=stereo,{_tempo(speed)}volume={item['volume']},{softly}"
                 f"apad,atrim=duration={length},asetpts=PTS-STARTPTS[a{i}]"
             )
         elif sound:
@@ -930,11 +1204,24 @@ def build(pid: str, project: dict, work: Path, words: list, picture: bool = True
 
     top, sounds, step = "base", [], 0
 
-    def lay(k: int, item: dict, start: float, length: float, size: str):
+    def lay(k: int, item: dict, start: float, length: float, size: str, widest: float = 0):
+        """Put a picture or video on top of what is there so far. `widest`: corner to corner at its biggest, if it grows."""
         nonlocal top, step
         step += 1
         moving = item.get("keys")
-        graph.append(f"[{k}:v]fps={fps},{size}format=rgba,setpts=PTS-STARTPTS+{start}/TB[o{step}]")
+        if (solid := item.get("opacity", 1)) != 1:
+            size += f"format=rgba,colorchannelmixer=aa={solid},"
+        turns = [{**q, "r": q.get("r", item.get("rotate", 0))} for q in moving] if moving else []
+        if any(q["r"] for q in turns) or (not moving and item.get("rotate")):  # on a clear square that holds it at every angle
+            turned = _curve(turns, "r", "t") if turns else item["rotate"]
+            longest = str(math.ceil(widest / 2) * 2 + 4) if moving else "ceil(hypot(iw,ih)/2)*2"
+            size += f"format=rgba,{'pad=w=' + longest + ':h=' + longest + ':x=(ow-iw)/2:y=(oh-ih)/2:color=black@0:eval=frame,' if moving else ''}"
+            size += f"rotate=a='({turned})*PI/180':c=black@0" + ("," if moving else f":ow='{longest}':oh='{longest}',")
+        if fade := min(item.get("fade") or 0, length / 2):
+            size += f"format=rgba,fade=t=in:st=0:d={fade}:alpha=1,fade=t=out:st={length - fade:.3f}:d={fade}:alpha=1,"
+        graph.append(
+            f"{paced(k, item.get('speed', 1))}fps={fps},setpts=PTS-STARTPTS,{size}format=rgba,setpts=PTS-STARTPTS+{start}/TB[o{step}]"
+        )
         if moving:
             when = f"(t-{start})"
             x = f"'{width}*({_curve(moving, 'x', when)})-w/2'"
@@ -944,12 +1231,18 @@ def build(pid: str, project: dict, work: Path, words: list, picture: bool = True
         graph.append(f"[{top}][o{step}]overlay={place}:eof_action=pass:enable='between(t,{start},{start + length:.3f})'[c{step}]")
         top = f"c{step}"
 
-    def mix(k: int, start: float, volume: float):
+    def mix(k: int, start: float, volume: float, speed: float = 1, going: float = 0):
         nonlocal audible
         audible = True
         label = f"m{len(sounds)}"
-        graph.append(f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,volume={volume},adelay={int(start * 1000)}:all=1[{label}]")
+        gone = f"atrim=duration={going},afade=t=out:d={going}," if going else ""
+        graph.append(
+            f"[{k}:a]aresample=48000,aformat=channel_layouts=stereo,{_tempo(speed)}volume={volume},{gone}adelay={int(start * 1000)}:all=1[{label}]"
+        )
         sounds.append(label)
+
+    for k, item, start, took in leaving:
+        mix(k, start, item["volume"], item.get("speed", 1), took)
 
     for item in t["overlays"]:
         asset = _asset(project, item["asset"])
@@ -957,31 +1250,52 @@ def build(pid: str, project: dict, work: Path, words: list, picture: bool = True
         heard = sound and asset["kind"] == "video" and asset["has_audio"] and item["volume"] > 0
         if length <= 0 or not (picture or heard):
             continue
-        k = add(bring(asset), asset["kind"], item["in"], length)
+        k = add(bring(asset), asset["kind"], item["in"], length * item.get("speed", 1))
         if picture:
             moving = item.get("keys")
             if moving:
                 size = f"scale=w='2*ceil({width}*({_curve(moving, 's', 't')})/2)':h=-2:eval=frame,"
+            elif item.get("h"):
+                bw, bh = max(2, int(width * item["w"]) // 2 * 2), max(2, int(height * item["h"]) // 2 * 2)
+                size = f"scale={bw}:{bh}:force_original_aspect_ratio=increase,crop={bw}:{bh},"
             else:
                 size = f"scale={max(2, int(width * item['w']) // 2 * 2)}:-2,"
-            lay(k, item, item["start"], length, size)
+            biggest = max(q["s"] for q in moving) * width if moving else 0
+            lay(k, item, item["start"], length, size, biggest * math.hypot(1, (asset["height"] or 1) / (asset["width"] or 1)))
         if heard:
-            mix(k, item["start"], item["volume"])
+            mix(k, item["start"], item["volume"], item.get("speed", 1))
+    drawn = t.get("shapes") or []
+    for j, (start, end, still) in enumerate(shapes.runs(drawn, total, width, height, fps) if picture else []):
+        name = f"s{j}.png" if still else f"s{j}.mov"
+        if still:
+            Image.fromarray(shapes.picture(drawn, start + 0.001 / fps, width, height)).save(work / name)
+        else:
+            shapes.film(drawn, start, end, width, height, fps, work / name, render.ffmpeg_threads())
+        # it ends half a frame early, so that two parts are never on screen together
+        lay(
+            add(name, "image" if still else "anim", 0, end - start),
+            {"x": 0.5, "y": 0.5},
+            round(start, 4),
+            round(end - start - 0.5 / fps, 4),
+            "",
+        )
     for j, item in enumerate(t["texts"] if picture else []):
         length = min(item["len"], total - item["start"])
         if length <= 0 or not item["text"].strip():
             continue
         moving = item.get("keys")
         biggest = max(k["s"] for k in moving) if moving else item["size"]
-        text_picture({**item, "size": biggest}, width).save(work / f"t{j}.png")
+        words_on = text_picture({**item, "size": biggest}, width)
+        words_on.save(work / f"t{j}.png")
         size = f"scale=w='2*ceil(iw*({_curve(moving, 's', 't')})/{biggest}/2)':h=-2:eval=frame," if moving else ""
-        lay(add(f"t{j}.png", "image", 0, length), item, item["start"], length, size)
+        lay(add(f"t{j}.png", "image", 0, length), item, item["start"], length, size, math.hypot(*words_on.size))
     for item in t["sounds"] if sound else []:
         asset = _asset(project, item["asset"])
         length = min(item["len"], total - item["start"])
         if length <= 0 or item["volume"] <= 0:
             continue
-        mix(add(bring(asset), "audio", item["in"], length), item["start"], item["volume"])
+        speed = item.get("speed", 1)
+        mix(add(bring(asset), "audio", item["in"], length * speed), item["start"], item["volume"], speed)
 
     if picture:
         if words:

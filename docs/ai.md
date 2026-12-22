@@ -56,7 +56,11 @@ moments and write the titles. The clips get made here, and you watch and post th
 - What is said in a video you ask about is sent to OpenAI (Codex) or Anthropic (Claude Code), like anything else you
   show them.
 
+Assistants can also use the manual editor: start an edit, or open a clip in it, and change its timeline with commands (clips,
+shapes, keyframes, speed, transitions, text, sound). If you have that edit open you see it happen, and Undo takes it back.
+
 For people who write software: it is an MCP server (streamable HTTP) at `/mcp`, so other MCP programs can use it too.
+The same commands work through the API: `GET /api/editor-commands` lists them, `POST /api/editor/{id}/commands` runs them.
 
 ## An OpenAI-compatible service
 
@@ -78,3 +82,20 @@ For people who write software: it is an MCP server (streamable HTTP) at `/mcp`, 
 
 A computer with 8 GB of memory can run that one. With more memory or a good graphics card, a bigger model chooses better
 clips. It is slower than an online service, and a Nepali video also needs its speech model in memory.
+
+## The AI chat in the editor
+
+Open a video or a clip in the editor and press **AI chat**. Choose who does the work (Claude Code, Codex or one of your
+saved AI keys) and which model, then say what you want: "stack these three videos, then cut to my facecam", or "a paper
+aeroplane flying from bottom left to upper right with a dotted trail". Undo takes back anything it does.
+
+- **What the AI gets:** your request, the timeline, and the names, lengths and sizes of your files. Not the videos.
+- **Claude Code and Codex** use the plan you are signed in to, and are started without any tools or file changes. An AI
+  key is billed by its provider, and shows on the AI usage page.
+- **Drawn things come in two kinds.** It asks which you want, or you choose for good under **Drawn things are**.
+  - *Layers*: real shapes on the timeline, in a group. You can select each part, recolour it, move its keyframes, and speed
+    up all of it or one part.
+  - *One video*: freer looks (smoke, glow, many small parts), but one piece, marked **video** on the timeline. You can
+    change its speed, place and size, not what is in it. The AI writes code for it, which is drawn in a sealed box that
+    cannot reach the app, your files or the internet. At most 15 seconds.
+- **It can't** cut a person out of a background or mask a shape.

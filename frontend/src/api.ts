@@ -13,7 +13,7 @@ export async function api(path: string, opt?: RequestInit) {
     let d: any = r.statusText;
     try { d = (await r.json()).detail || d; } catch { /* keep the status text */ }
     const first = Array.isArray(d) ? d[0] : null;
-    throw new Error(typeof d === "string" ? d : first ? `${(first.loc || []).slice(1).join(" ")} ${first.msg}`.trim() : "Something went wrong");
+    throw Object.assign(new Error(typeof d === "string" ? d : first ? `${(first.loc || []).slice(1).join(" ")} ${first.msg}`.trim() : "Something went wrong"), {status: r.status});
   }
   return r.json();
 }

@@ -15,22 +15,40 @@ export function captionPlace(shape: Shape): number {
 }
 
 export type Asset = {
-  id: string; kind: "video" | "image" | "audio"; name: string; duration: number; width: number; height: number; has_audio: boolean;
+  id: string; kind: "video" | "image" | "audio" | "anim"; name: string; duration: number; width: number; height: number; has_audio: boolean;
+  code?: string; ready?: boolean;   // an animation the AI wrote: its code, and whether its video has been made
   preview?: {state: string; file?: string; error?: string};
 };
 /* A keyframe: where the item is (x, y) and how big (s), `t` seconds after it starts. In between, it glides. */
 /* `e` is how the move from this keyframe to the next one goes. Without it: at one speed. */
 export type Ease = "linear" | "in" | "out" | "inout" | "outin";
-export type Key = {t: number; x: number; y: number; s: number; e?: Exclude<Ease, "linear">};
+/* Also turned how far (r, degrees) and, for shapes, how see-through (o), how much of the line is drawn (d) and how far
+   along the line it follows (p). What a keyframe leaves out is as the item has it. */
+export type Key = {t: number; x: number; y: number; s: number; r?: number; o?: number; d?: number; p?: number; e?: Exclude<Ease, "linear">};
+/* How a clip comes in from the one before it. The same names as TRANSITIONS in editor.py. */
+export const TRANSITIONS: [string, string][] = [
+  ["dissolve", "Dissolve"], ["black", "Through black"], ["white", "Flash white"], ["circle", "Circle"],
+  ["wipeleft", "Wipe left"], ["wiperight", "Wipe right"], ["wipeup", "Wipe up"], ["wipedown", "Wipe down"],
+  ["slideleft", "Push left"], ["slideright", "Push right"], ["slideup", "Push up"], ["slidedown", "Push down"],
+];
+export type Change = {kind: string; len: number};
+/* What most things can also have. `speed`: how fast its file plays (`len` is always how long it lasts here).
+   `group`: things chosen, moved and sped up together. */
+type More = {speed?: number; group?: string; rotate?: number; opacity?: number; fade?: number};
 /* On the video track, a "gap" is empty time left by a delete: black and silent. */
-export type MainItem = {id: string; asset: string; in: number; len: number; fit: "fill" | "fit"; x: number; y: number; zoom: number; volume: number; keys?: Key[]; gap?: boolean};
-export type Overlay = {id: string; asset: string; in: number; len: number; start: number; x: number; y: number; w: number; volume: number; keys?: Key[]};
-export type TextItem = {id: string; text: string; start: number; len: number; x: number; y: number; size: number; style: "box" | "outline"; keys?: Key[]};
-export type Sound = {id: string; asset: string; in: number; len: number; start: number; volume: number};
+export type MainItem = {id: string; asset: string; in: number; len: number; fit: "fill" | "fit"; x: number; y: number; zoom: number; volume: number; keys?: Key[]; gap?: boolean; transition?: Change} & More;
+/* `h`: a box the picture is cropped to fill. `fade`: seconds it fades in and out. */
+export type Overlay = {id: string; asset: string; in: number; len: number; start: number; x: number; y: number; w: number; h?: number; volume: number; keys?: Key[]} & More;
+export type TextItem = {id: string; text: string; start: number; len: number; x: number; y: number; size: number; style: "box" | "outline"; keys?: Key[]} & More;
+export type Sound = {id: string; asset: string; in: number; len: number; start: number; volume: number} & More;
+/* A drawn object (see shapes.tsx and studio/shapes.py). `along`: the shape whose line it travels along. */
+export type Outline = {d: string; fill?: string; stroke?: string; line?: number; shade?: number};
+export type Drawn = {id: string; shape: string; name: string; start: number; len: number; x: number; y: number; w: number; ratio: number; fill: string; stroke: string; line: number;
+  dash: "solid" | "dashed" | "dotted"; paths?: Outline[]; radius?: number; shadow?: boolean; draw?: number; along?: string; turn?: boolean; travel?: number; keys?: Key[]} & More;
 export type Timeline = {
-  shape: Shape; main: MainItem[]; overlays: Overlay[]; texts: TextItem[]; sounds: Sound[]; captions: {on: boolean; style: string};
+  shape: Shape; main: MainItem[]; overlays: Overlay[]; shapes: Drawn[]; texts: TextItem[]; sounds: Sound[]; captions: {on: boolean; style: string};
 };
-export type TrackKind = "main" | "overlays" | "texts" | "sounds";
+export type TrackKind = "main" | "overlays" | "shapes" | "texts" | "sounds";
 export type Sel = {kind: TrackKind; id: string} | null;
 
 export const MIN_LEN = 0.2;
@@ -40,7 +58,7 @@ export const clamp = (n: number, low: number, high: number) => Math.max(low, Mat
 
 export const total = (t: Timeline) => round(t.main.reduce((sum, x) => sum + x.len, 0));
 /* How long the finished file is: as long as the video track, or without one, as the last thing on any other. */
-export const length = (t: Timeline) => t.main.length ? total(t) : round(Math.max(0, ...[...t.overlays, ...t.texts, ...t.sounds].map(x => x.start + x.len)));
+export const length = (t: Timeline) => t.main.length ? total(t) : round(Math.max(0, ...[...t.overlays, ...t.shapes, ...t.texts, ...t.sounds].map(x => x.start + x.len)));
 /* On the video track each item starts where the one before it ends; empty time is an item of its own (a gap). */
 export function mainStarts(t: Timeline): number[] {
   let at = 0;
@@ -70,7 +88,7 @@ export function tidy(t: Timeline): Timeline {
 
 /* ---- keyframes */
 
-const SIZE = {main: "zoom", overlays: "w", texts: "size"} as const;
+const SIZE = {main: "zoom", overlays: "w", shapes: "w", texts: "size"} as const;
 export type Moving = keyof typeof SIZE;
 export const NEAR = 0.1;                       // a keyframe this close to the playhead is "here"
 
@@ -101,32 +119,53 @@ export const setEase = (keys: Key[], n: number, ease: Ease): Key[] =>
     return now && now !== "linear" ? {...k, e: now} : k;
   });
 
-/* Where an item is and how big, `local` seconds after it starts. */
-export function valueAt(kind: Moving, item: any, local: number): {x: number; y: number; s: number} {
-  const keys: Key[] = item.keys || [];
-  if (!keys.length) return {x: item.x, y: item.y, s: item[SIZE[kind]]};
-  if (local <= keys[0].t) return keys[0];
+export type Values = {x: number; y: number; s: number; r: number; o: number; d: number; p: number};
+/* Each value's name on an item without keyframes, and what it is when nothing is said. */
+const FIELD: Record<string, [string, number]> = {r: ["rotate", 0], o: ["opacity", 1], d: ["draw", 1], p: ["travel", 1]};
+const usual = (kind: Moving, item: any): Values => ({x: item.x, y: item.y, s: item[SIZE[kind]], r: item.rotate ?? 0, o: item.opacity ?? 1, d: item.draw ?? 1, p: item.travel ?? 1});
+/* What can have keyframes. How see-through something is changes over time only on a shape. */
+const keyed = (kind: Moving, name: string) => "xys".includes(name) || (name === "r" ? kind !== "main" : kind === "shapes");
+
+/* Where an item is, how big, turned and so on, `local` seconds after it starts. The same as values() in shapes.py. */
+export function valueAt(kind: Moving, item: any, local: number): Values {
+  const keys: Key[] = item.keys || [], still = usual(kind, item);
+  if (!keys.length) return still;
+  if (local <= keys[0].t) return {...still, ...only(keys[0])};
   const n = keys.findIndex(k => local < k.t);
-  if (n < 0) return keys[keys.length - 1];
-  const a = keys[n - 1], b = keys[n], part = eased(a.e, clamp((local - a.t) / Math.max(0.001, b.t - a.t), 0, 1));
-  return {x: a.x + (b.x - a.x) * part, y: a.y + (b.y - a.y) * part, s: a.s + (b.s - a.s) * part};
+  if (n < 0) return {...still, ...only(keys[keys.length - 1])};
+  const a: any = {...still, ...only(keys[n - 1])}, b: any = {...still, ...only(keys[n])};
+  const part = eased(keys[n - 1].e, clamp((local - keys[n - 1].t) / Math.max(0.001, keys[n].t - keys[n - 1].t), 0, 1));
+  const out: any = {};
+  for (const name of Object.keys(still)) out[name] = a[name] + (b[name] - a[name]) * part;
+  return out;
 }
-const keyFrom = (kind: Moving, item: any, local: number, change: {x?: number; y?: number; s?: number} = {}): Key => {
-  const v = {...valueAt(kind, item, local), ...change};
+const only = ({t: _t, e: _e, ...values}: Key) => values;
+
+const keyFrom = (kind: Moving, item: any, local: number, change: Partial<Values> = {}): Key => {
+  const v: any = {...valueAt(kind, item, local), ...change};
   // a new keyframe in the middle of a move keeps that move's easing
   const e = [...(item.keys || [])].reverse().find((k: Key) => k.t <= local + NEAR)?.e;
-  return {t: round(Math.max(0, local)), x: round(v.x), y: round(v.y), s: round(v.s), ...(e ? {e} : {})};
+  const out: any = {t: round(Math.max(0, local)), x: round(v.x), y: round(v.y), s: round(v.s)};
+  for (const name of ["r", "o", "d", "p"]) if (name in change || (item.keys || []).some((k: any) => name in k)) out[name] = round(v[name]);
+  return {...out, ...(e ? {e} : {})};
 };
 const withKey = (keys: Key[], key: Key) => [...keys.filter(k => Math.abs(k.t - key.t) > NEAR), key].sort((a, b) => a.t - b.t);
+const same = (keys: Key[], name: string) => keys.every((k: any) => k[name] === (keys[0] as any)[name]);
 
-/* Move or resize an item: with keyframes, that sets one at this moment; without, it changes the item itself. */
-export function place(kind: Moving, item: any, local: number, change: {x?: number; y?: number; s?: number}): any {
-  if (item.keys?.length) return {keys: withKey(item.keys, keyFrom(kind, item, local, change))};
-  const out: any = {};
-  if (change.x !== undefined) out.x = change.x;
-  if (change.y !== undefined) out.y = change.y;
-  if (change.s !== undefined) out[SIZE[kind]] = change.s;
-  return out;
+/* Move, resize, turn (and so on) an item: with keyframes, that sets one at this moment; without, it changes the item
+   itself. A shape whose keyframes are about something else (its line being drawn, say) just moves as a whole. */
+export function place(kind: Moving, item: any, local: number, change: Partial<Values>): any {
+  const out: any = {}, moving: any = {};
+  let keys: Key[] | undefined = item.keys?.length ? item.keys : undefined;
+  const elsewhere = kind === "shapes" && !!keys && keys.length > 1 && ["x", "y", "s"].every(n => same(keys!, n)) && ["o", "d", "p", "r"].some(n => !same(keys!, n));
+  for (const [name, value] of Object.entries(change)) {
+    if (value === undefined) continue;
+    if (!keys || !keyed(kind, name)) out[name in FIELD ? FIELD[name][0] : name === "s" ? SIZE[kind] : name] = value;
+    else if (elsewhere && "xys".includes(name)) keys = keys.map(k => ({...k, [name]: value}));
+    else moving[name] = value;
+  }
+  if (Object.keys(moving).length) keys = withKey(keys!, keyFrom(kind, {...item, keys}, local, moving));
+  return keys && keys !== item.keys ? {...out, keys} : out;
 }
 
 /* Put a keyframe at this moment, or take away the one that is here. */
@@ -141,7 +180,9 @@ export function toggleKey(kind: Moving, item: any, local: number): any {
 /* Stop the movement, staying as it looks now. */
 export function noKeys(kind: Moving, item: any, local: number): any {
   const v = valueAt(kind, item, local);
-  return {keys: undefined, x: round(v.x), y: round(v.y), [SIZE[kind]]: round(v.s)};
+  const rest: any = {};
+  for (const [name, [field, plain]] of Object.entries(FIELD)) if (keyed(kind, name) && ((v as any)[name] !== plain || field in item)) rest[field] = round((v as any)[name]);
+  return {keys: undefined, x: round(v.x), y: round(v.y), [SIZE[kind]]: round(v.s), ...rest};
 }
 
 /* The keyframes of the part of an item that begins `from` seconds in and lasts `len`. */
@@ -158,8 +199,9 @@ export function addToMain(t: Timeline, asset: Asset, from = 0, len?: number): Ti
   return {...t, main: [...t.main, {id: uid(), asset: asset.id, in: round(from), len: round(length), fit: "fill", x: 0.5, y: 0.5, zoom: 1, volume: 1}]};
 }
 export function addOverlay(t: Timeline, asset: Asset, at: number): Timeline {
-  const len = asset.kind === "image" ? 4 : Math.min(asset.duration, 10);
-  return {...t, overlays: [...t.overlays, {id: uid(), asset: asset.id, in: 0, len: round(len), start: round(at), x: 0.5, y: 0.3, w: 0.6, volume: 0}]};
+  const len = asset.kind === "image" ? 4 : Math.min(asset.duration, asset.kind === "anim" ? asset.duration : 10);
+  const spot = asset.kind === "anim" ? {x: 0.5, y: 0.5, w: 1} : {x: 0.5, y: 0.3, w: 0.6};   // an animation covers the frame
+  return {...t, overlays: [...t.overlays, {id: uid(), asset: asset.id, in: 0, len: round(len), start: round(at), ...spot, volume: 0}]};
 }
 export function addSound(t: Timeline, asset: Asset, at: number): Timeline {
   return {...t, sounds: [...t.sounds, {id: uid(), asset: asset.id, in: 0, len: round(asset.duration), start: round(at), volume: 1}]};
@@ -168,20 +210,25 @@ export function addText(t: Timeline, at: number, size = 80, text = "Your text"):
   return {...t, texts: [...t.texts, {id: uid(), text, start: round(at), len: 3, x: 0.5, y: 0.18, size, style: "box"}]};
 }
 
+/* A shape at `at`: a ready-made one, or a drawing with its own outlines. */
+export function addShape(t: Timeline, at: number, shape: Partial<Drawn>): Timeline {
+  return {...t, shapes: [...t.shapes, {id: uid(), shape: "rect", name: "", start: round(at), len: 3, x: 0.5, y: 0.5, w: 0.3, ratio: 1, fill: "#ffffff", stroke: "", line: 10, dash: "solid", ...shape}]};
+}
+
 /* One item with its beginning or end moved by `delta` seconds. `file` is how long its file is (0 for pictures and
    text). */
 export function trim(kind: TrackKind, item: any, edge: "left" | "right", delta: number, file: number): any {
   const inFile = file > 0;
   if (edge === "right") {
-    const most = inFile ? file - item.in : 36000;
+    const most = inFile ? (file - item.in) / (item.speed || 1) : 36000;
     const len = round(clamp(item.len + delta, MIN_LEN, Math.max(MIN_LEN, most)));
     return {...item, len, keys: cutKeys(kind, item, 0, len)};
   }
   let d = Math.min(delta, item.len - MIN_LEN);
-  if (inFile) d = Math.max(d, -item.in);          // no earlier than the file's own beginning
+  if (inFile) d = Math.max(d, -item.in / (item.speed || 1));          // no earlier than the file's own beginning
   if (kind !== "main") d = Math.max(d, -item.start);
   const out = {...item, len: round(item.len - d)};
-  if (inFile) out.in = round(item.in + d);
+  if (inFile) out.in = round(item.in + d * (item.speed || 1));
   if (kind !== "main") out.start = round(item.start + d);
   // stretched at the front, the movement stays with the picture it was made for
   out.keys = d < 0 ? item.keys?.map((k: Key) => ({...k, t: round(k.t - d)})) : cutKeys(kind, item, d, out.len);
@@ -196,7 +243,7 @@ const fileLength = (item: any, assets: Asset[]) => {
 /* Everything on the other tracks that starts at `from` or later slides by `by` seconds. */
 function slide(t: Timeline, from: number, by: number): Timeline {
   const move = <T extends {start: number}>(list: T[]) => list.map(x => x.start >= from - 0.05 ? {...x, start: round(Math.max(0, x.start + by))} : x);
-  return {...t, overlays: move(t.overlays), texts: move(t.texts), sounds: move(t.sounds)};
+  return {...t, overlays: move(t.overlays), shapes: move(t.shapes), texts: move(t.texts), sounds: move(t.sounds)};
 }
 
 /* Trim one end of an item on the timeline by `delta` seconds (right: later is longer; left: later is shorter).
@@ -250,7 +297,7 @@ export function extractAudio(t: Timeline, sel: Sel): {t: Timeline; sel: Sel} {
   const item: any = find(t, sel);
   if (!sel || !item || (sel.kind !== "main" && sel.kind !== "overlays")) return {t, sel};
   const start = sel.kind === "main" ? mainStarts(t)[t.main.findIndex(x => x.id === sel.id)] : item.start;
-  const sound: Sound = {id: uid(), asset: item.asset, in: item.in, len: item.len, start: round(start), volume: item.volume > 0 ? item.volume : 1};
+  const sound: Sound = {id: uid(), asset: item.asset, in: item.in, len: item.len, start: round(start), volume: item.volume > 0 ? item.volume : 1, ...(item.speed ? {speed: item.speed} : {})};
   return {t: {...patch(t, sel.kind, sel.id, {volume: 0}), sounds: [...t.sounds, sound]}, sel: {kind: "sounds", id: sound.id}};
 }
 
@@ -266,10 +313,64 @@ export function split(t: Timeline, sel: Sel, at: number, assets: Asset[]): Timel
   const item = list[i], first = round(at - starts[i]);
   const one: any = {...item, len: first, keys: cutKeys(kind, item, 0, first)};
   const two: any = {...item, id: uid(), len: round(item.len - first), keys: cutKeys(kind, item, first, round(item.len - first))};
-  if (fileLength(item, assets)) two.in = round(item.in + first);
+  delete two.transition;
+  if (fileLength(item, assets)) two.in = round(item.in + first * (item.speed || 1));
   if (kind !== "main") two.start = round(at);
   return {...t, [kind]: [...list.slice(0, i), one, two, ...list.slice(i + 1)]};
 }
+
+/* ---- speed: the same thing in less or more time */
+
+export const SPEEDS: [number, number] = [0.1, 10];
+export const timed = (item: any, assets: Asset[]) => fileLength(item, assets) > 0;
+/* Drawn things: an edge drag makes these faster or slower, where a video or a sound is cut. */
+export const drawnKind = (kind: TrackKind, item: any, assets: Asset[]) => kind === "shapes" || assets.find(a => a.id === item.asset)?.kind === "anim" || (!timed(item, assets) && !!item.keys?.length);
+
+/* From when to when the chosen items last, taken together. */
+export function spanOf(t: Timeline, picks: Picked[]): [number, number] {
+  const all = picks.map(s => [beginsAt(t, s), (find(t, s) as any)?.len || 0]);
+  return all.length ? [Math.min(...all.map(x => x[0])), Math.max(...all.map(x => x[0] + x[1]))] : [0, 0];
+}
+
+/* Play the chosen items `times` as fast. All of it still happens: keyframes and distances are squeezed or stretched
+   with it. The first of them stays where it begins (or, with `hold` "end", the last where it ends). */
+export function repace(t: Timeline, picks: Picked[], times: number, assets: Asset[], hold: "start" | "end" = "start"): Timeline {
+  const [first, last] = spanOf(t, picks);
+  let out = t;
+  for (const s of picks) {
+    const item: any = find(t, s);
+    if (!item || item.gap) continue;
+    const now = item.speed || 1, file = timed(item, assets), begin = beginsAt(t, s);
+    let faster = file ? clamp(now * times, ...SPEEDS) / now : times;
+    faster = Math.min(faster, item.len / 0.1);
+    const change: any = {len: round(item.len / faster)};
+    if (item.keys) change.keys = item.keys.map((k: Key) => ({...k, t: round(k.t / faster)}));
+    if (file) { const speed = round(now * faster); change.speed = Math.abs(speed - 1) < 0.004 ? undefined : speed; }
+    if (item.transition) change.transition = {...item.transition, len: Math.min(item.transition.len, change.len)};
+    if (s.kind !== "main") change.start = round(Math.max(0, hold === "start" ? first + (begin - first) / times : last - (last - begin) / times));
+    out = patch(out, s.kind, s.id, change);
+    // what sits over the clips after this one goes along with them
+    if (s.kind === "main" && picks.length === 1) out = slide(out, begin + item.len, change.len - item.len);
+  }
+  return out;
+}
+
+/* ---- groups */
+
+/* An item with everything tied to it. */
+export function together(t: Timeline, s: Picked): Picked[] {
+  const name = (find(t, s) as any)?.group;
+  if (!name) return [s];
+  const all = (["main", "overlays", "shapes", "texts", "sounds"] as TrackKind[]).flatMap(kind => (t[kind] as any[]).filter(x => x.group === name).map(x => ({kind, id: x.id})));
+  return [...all.filter(x => x.id !== s.id), s];          // the one clicked comes last
+}
+export const tie = (t: Timeline, picks: Picked[], group: string | undefined) => picks.reduce((now, s) => patch(now, s.kind, s.id, {group}), t);
+export const tied = (t: Timeline, picks: Picked[]) => { const g = (find(t, picks[0] || null) as any)?.group; return !!g && picks.every(s => (find(t, s) as any)?.group === g); };
+/* Copies of a group are a group of their own, and follow their own copy of the line. */
+const loosen = (items: any[], ids: Record<string, string>) => {
+  const names: Record<string, string> = {};
+  return items.map(x => ({...x, ...(x.group ? {group: names[x.group] ||= uid()} : {}), ...(x.along && ids[x.along] ? {along: ids[x.along]} : {})}));
+};
 
 /* ---- the same actions from the keyboard */
 
@@ -278,7 +379,7 @@ export type Clip = {kind: TrackKind; item: any; from: number};        // `from`:
 /* Everything on screen or playing at `at`, top layer first. */
 export function under(t: Timeline, at: number): {kind: TrackKind; id: string}[] {
   const out: {kind: TrackKind; id: string}[] = [];
-  (["texts", "overlays", "main", "sounds"] as TrackKind[]).forEach(kind => (t[kind] as any[]).forEach((x, i) => {
+  (["texts", "shapes", "overlays", "main", "sounds"] as TrackKind[]).forEach(kind => (t[kind] as any[]).forEach((x, i) => {
     const s = startOf(t, kind, i);
     if (at >= s - 0.001 && at < s + x.len - 0.001) out.push({kind, id: x.id});
   }));
@@ -378,7 +479,15 @@ export function pasteAll(t: Timeline, clips: Clip[], at: number): {t: Timeline; 
     out = got.t;
     picks.push(got.sel!);
   });
-  return {t: out, picks};
+  return {t: apart(out, clips, picks), picks};
+}
+
+/* Give the copies groups of their own and let them follow each other, not the originals. */
+function apart(t: Timeline, from: Clip[], picks: Picked[]): Timeline {
+  const olds = [...from.filter(c => c.kind === "main"), ...from.filter(c => c.kind !== "main")];
+  const ids = Object.fromEntries(olds.map((c, n) => [c.item.id, picks[n]?.id]));
+  const fresh = loosen(picks.map(s => find(t, s)), ids);
+  return picks.reduce((now, s, n) => patch(now, s.kind, s.id, fresh[n]), t);
 }
 
 /* Copies right after what was chosen: clips after the last chosen clip, the rest after the whole stretch chosen. */
@@ -388,7 +497,7 @@ export function duplicateAll(t: Timeline, picks: Picked[]): {t: Timeline; picks:
   if (!clips.length) return {t, picks};
   const span = Math.max(...clips.map(c => c.from + c.item.len)) - Math.min(...clips.map(c => c.from));
   const made: Picked[] = [];
-  const out: any = {...t, main: [...t.main], overlays: [...t.overlays], texts: [...t.texts], sounds: [...t.sounds]};
+  const out: any = {...t, main: [...t.main], overlays: [...t.overlays], shapes: [...t.shapes], texts: [...t.texts], sounds: [...t.sounds]};
   const after = Math.max(-1, ...clips.filter(c => c.kind === "main").map(c => t.main.findIndex(x => x.id === c.item.id)));
   let put = after + 1;
   clips.forEach(c => {
@@ -397,7 +506,8 @@ export function duplicateAll(t: Timeline, picks: Picked[]): {t: Timeline; picks:
     else out[c.kind].push({...copy, start: round(c.item.start + span)});
     made.push({kind: c.kind, id: copy.id});
   });
-  return {t: out, picks: made};
+  const olds = clips.map(c => c.item.id), fresh = loosen(made.map(s => find(out, s)), Object.fromEntries(olds.map((id, n) => [id, made[n].id])));
+  return {t: made.reduce((now, s, n) => patch(now, s.kind, s.id, fresh[n]), out as Timeline), picks: made};
 }
 
 /* Cut every chosen item that the playhead is inside. With none under it, the cut goes where a single cut would. */
@@ -423,16 +533,16 @@ export function moveMany(t: Timeline, kind: TrackKind, id: string, ids: Set<stri
     delta = mainStarts({...t, main})[main.findIndex(x => x.id === id)] - starts[i];
   }
   // none may go before the beginning, and they keep their distance from each other
-  delta = Math.max(delta, -Math.min(Infinity, ...[...t.overlays, ...t.texts, ...t.sounds].filter(x => ids.has(x.id)).map(x => x.start)));
+  delta = Math.max(delta, -Math.min(Infinity, ...[...t.overlays, ...t.shapes, ...t.texts, ...t.sounds].filter(x => ids.has(x.id)).map(x => x.start)));
   const go = <T extends {id: string; start: number}>(list: T[]) => list.map(x => ids.has(x.id) ? {...x, start: round(x.start + delta)} : x);
-  return {...t, main, overlays: go(t.overlays), texts: go(t.texts), sounds: go(t.sounds)};
+  return {...t, main, overlays: go(t.overlays), shapes: go(t.shapes), texts: go(t.texts), sounds: go(t.sounds)};
 }
 
 /* Every moment where something begins or ends, and every keyframe, for jumping between them. */
 export function cuts(t: Timeline): number[] {
   const starts = mainStarts(t), marks = [...starts, length(t)];
   t.main.forEach((x, i) => x.keys?.forEach(k => marks.push(starts[i] + k.t)));
-  [...t.overlays, ...t.texts, ...t.sounds].forEach((x: any) => { marks.push(x.start, x.start + x.len); x.keys?.forEach((k: Key) => marks.push(x.start + k.t)); });
+  [...t.overlays, ...t.shapes, ...t.texts, ...t.sounds].forEach((x: any) => { marks.push(x.start, x.start + x.len); x.keys?.forEach((k: Key) => marks.push(x.start + k.t)); });
   return [...new Set(marks.map(round))].filter(m => m <= length(t)).sort((a, b) => a - b);
 }
 

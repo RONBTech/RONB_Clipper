@@ -2,6 +2,20 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## Unreleased
+
+### Added
+
+- **AI chat in the editor.** Say what you want done and choose who does it: Claude Code, Codex or one of your AI keys, and which model. It uses the same tools you have: shapes, movement, transitions, speed, stacked videos and text. When something has to be drawn it asks whether you want layers you can edit or one video. Undo takes back anything it does. The AI button at the top turns the panel on and off.
+- **Shapes.** Real objects on the timeline: squares, circles, stars, arrows, a paper plane and more, or a line you draw yourself. Colour them, turn them, fade them, let them follow a line, or press Animate for ready-made movement.
+- **Speed.** Play a video, sound or animation from a tenth to ten times as fast, with voices at their own pitch. Dragging the end of something drawn now makes its movement faster or slower instead of cutting it off. Alt, or the Stretch button (R), does the same for video. Timing lets you choose: change the speed, or cut.
+- **Transitions.** Press the mark between two clips: dissolve, through black, flash, circle, wipes and pushes.
+- **Groups.** Tie things together (G) to select, move and speed them up as one. Press one again to change just that one.
+- **More keyframes.** Turning, and for shapes how see-through they are, how much of the line is drawn and how far along a line they are. Drag a keyframe to another moment.
+- **Codex and Claude Code can edit.** Connected assistants, and programs through the API, can change an edit with the same commands. An open editor shows it at once, and Undo takes it back.
+- Knobs on the picture to resize and turn what is selected.
+- Pictures and videos on top can fill a box of any height (for stacked layouts) and fade in and out.
+
 ## 1.0.4 - 2026-12-22
 
 ### Fixed

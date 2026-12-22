@@ -9,7 +9,8 @@ import {TextInput} from "@astryxdesign/core/TextInput";
 import {VStack} from "@astryxdesign/core/VStack";
 import {thumbUrl} from "./EditorStage";
 import {E} from "./editorIcons";
-import {Asset, SHAPES, Shape, Timeline, stamp} from "./editorModel";
+import {READY, ShapeIcon} from "./shapes";
+import {Asset, Drawn, SHAPES, Shape, Timeline, stamp} from "./editorModel";
 
 /* What opens beside the rail (on a phone: the sheet above the bottom bar): the files, the text presets, the video's shape. */
 
@@ -39,8 +40,8 @@ export function Uploads({pid, project, assets, videos, adding, onBrowse, onLink,
         {assets.map(a => (
           <figure key={a.id} className="cv-file">
             <button type="button" className="cv-pic" title={a.kind === "audio" ? "Add at the playhead" : "Add to the video row"}
-              onClick={() => onUse(a, a.kind === "audio" ? "sounds" : "main")}>
-              {a.kind === "audio" ? <E n="music" size={26} /> : <img src={thumbUrl(pid, a)} alt="" />}
+              onClick={() => onUse(a, a.kind === "audio" ? "sounds" : a.kind === "anim" ? "overlays" : "main")}>
+              {a.kind === "audio" ? <E n="music" size={26} /> : a.kind === "anim" && !a.ready ? <E n="spark" size={26} /> : <img src={thumbUrl(pid, a)} alt="" />}
               {a.kind !== "image" && <small>{stamp(a.duration)}</small>}
             </button>
             <div className="cv-file-body">
@@ -48,8 +49,8 @@ export function Uploads({pid, project, assets, videos, adding, onBrowse, onLink,
               {a.preview?.state === "working" && <Text size="sm" color="secondary">Making a preview…</Text>}
               {a.preview?.state === "error" && <Text size="sm" color="secondary">{a.preview.error}</Text>}
               <div className="cv-file-act">
-                <button type="button" className="cv-add" onClick={() => onUse(a, a.kind === "audio" ? "sounds" : "main")}>Add</button>
-                {a.kind !== "audio" && <button type="button" onClick={() => onUse(a, "overlays")} title="Over the video, at the playhead">On top</button>}
+                <button type="button" className="cv-add" onClick={() => onUse(a, a.kind === "audio" ? "sounds" : a.kind === "anim" ? "overlays" : "main")}>Add</button>
+                {a.kind !== "audio" && a.kind !== "anim" && <button type="button" onClick={() => onUse(a, "overlays")} title="Over the video, at the playhead">On top</button>}
                 {a.kind === "video" && a.has_audio && <button type="button" onClick={() => onUse(a, "sounds")} title="Only its sound, at the playhead">Audio</button>}
                 <button type="button" className="end" onClick={() => onRemove(a)} title="Remove file" aria-label={`Remove ${a.name}`}><E n="trash" size={15} /></button>
               </div>
@@ -70,6 +71,24 @@ export function TextPanel({onAdd}: {onAdd: (size: number, words: string) => void
         <button key={label} type="button" className="cv-preset" style={{fontSize: 12 + size / 10}} onClick={() => onAdd(size, words)}>{label}</button>
       ))}
       <Text size="sm" color="secondary">It goes at the playhead. Press T to add one from the keyboard.</Text>
+    </VStack>
+  );
+}
+
+/* What can be put on the picture: each a real object, to select, colour and keyframe. */
+const LOOKS: [string, Partial<Drawn>][] = [
+  ["Square", {shape: "rect"}], ["Rounded", {shape: "rect", ratio: 0.5, radius: 0.25}],
+  ...Object.entries(READY).map(([shape, r]) => [r.name, {shape, ratio: r.ratio, ...(r.line ? {fill: "", stroke: "#ffffff"} : {})}] as [string, Partial<Drawn>]),
+];
+export function ShapesPanel({pen, onPen, onAdd, onPlane}: {pen: boolean; onPen: () => void; onAdd: (name: string, look: Partial<Drawn>) => void; onPlane: () => void}) {
+  return (
+    <VStack gap={3}>
+      <div className="cv-shapes">
+        {LOOKS.map(([name, look]) => <button key={name} type="button" onClick={() => onAdd(name, {...look, fill: look.fill ?? "#ffffff"})}><ShapeIcon look={{fill: "#ffffff", ...look}} /><b>{name}</b></button>)}
+      </div>
+      <Button label={pen ? "Now drag across the picture" : "Draw a line yourself"} variant={pen ? "primary" : "secondary"} onClick={onPen} />
+      <Button label="Paper plane with a dotted trail" variant="secondary" onClick={onPlane} />
+      <Text size="sm" color="secondary">They go at the playhead. Select one to change its colours, turn it, animate it or let it follow a line you drew. Several tied in a group speed up together.</Text>
     </VStack>
   );
 }

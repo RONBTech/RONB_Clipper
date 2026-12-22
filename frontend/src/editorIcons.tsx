@@ -32,6 +32,15 @@ const P: Record<string, string> = {
   play: "M7 4l13 8-13 8z",
   pause: "M8 5v14 M16 5v14",
   down: "M12 4v12 M7 11l5 5 5-5 M4 20h16",
+  transition: "M3 6l8 6-8 6z M21 6l-8 6 8 6z",
+  shapes: "M8 3a5 5 0 100 10A5 5 0 008 3z M13 12h8v8h-8z",
+  speed: "M4 18a9 9 0 1116 0 M12 16l4-6",
+  stretch: "M3 5v14 M21 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3",
+  turn: "M20 12a8 8 0 11-3-6.2 M20 3v4h-4",
+  see: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 100 6 3 3 0 000-6z",
+  move: "M4 20C6 10 12 16 14 9 M12 4l8-1-3 8z",
+  group: "M4 4h9v9H4z M11 11h9v9h-9z",
+  pen: "M4 20l1-5L16 4l4 4L9 19z M14 6l4 4",
   music: "M9 18V5l11-2v13 M6 15a3 3 0 100 6 3 3 0 000-6z M17 13a3 3 0 100 6 3 3 0 000-6z",
 };
 

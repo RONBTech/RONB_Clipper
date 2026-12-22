@@ -9,16 +9,18 @@ import {Text} from "@astryxdesign/core/Text";
 import {VStack} from "@astryxdesign/core/VStack";
 import {useApp, api, send} from "./store";
 import {Stage} from "./EditorStage";
+import {AiChat} from "./AiChat";
+import {makeAnimation} from "./anim";
 import {GUTTER, Tracks} from "./EditorTimeline";
-import {Design, TextPanel, Uploads, Use} from "./EditorPanels";
-import {ContextBar, ManyBar, ToolCard, ToolName} from "./EditorTools";
+import {Design, ShapesPanel, TextPanel, Uploads, Use} from "./EditorPanels";
+import {ContextBar, ManyBar, Pace, ToolCard, ToolName} from "./EditorTools";
 import {Shortcuts, useKeys} from "./editorKeys";
 import {E, Tool} from "./editorIcons";
 import {Ic} from "./Ic";
 import {PotentialClips} from "./PotentialClips";
 import {ClipMode} from "./EditorClips";
 import {ExportDialog, Formats, What} from "./EditorExport";
-import {Asset, Clip, Moving, Picked, Sel, Timeline, addOverlay, addSound, addText, addToMain, clamp, copyAll, cutAway, cuts, duplicateAll, eraseAll, extractAudio, find, length, moveMany, noKeys, pasteAll, patch, place, round, shift, splitAll, stamp, startOf, tidy, toggleKey, under, valueAt} from "./editorModel";
+import {Asset, Clip, Drawn, Moving, Picked, SHAPES, Sel, Timeline, addOverlay, addShape, addSound, addText, addToMain, clamp, copyAll, cutAway, cuts, duplicateAll, eraseAll, extractAudio, find, length, moveMany, noKeys, pasteAll, patch, place, round, shift, splitAll, stamp, startOf, tidy, tie, tied, together, toggleKey, uid, under, valueAt} from "./editorModel";
 
 /* The manual editor: clipping by hand. With no project open, the list of projects; with one, the editor, which takes
    the whole window: the files on the left, the picture in the middle, the timeline underneath. */
@@ -67,20 +69,28 @@ function Editor({pid}: {pid: string}) {
   const [project, setProject] = useState<any>(null);
   const [t, setT] = useState<Timeline | null>(null);
   const [chosen, setChosen] = useState<Picked[]>([]);          // the last one chosen is the one the toolbar works on
-  const setSel = useCallback((s: Sel) => setChosen(s ? [s] : []), []);
+  /* What is tied in a group is chosen together. `alone`: just this one of it. */
+  const setSel = useCallback((s: Sel, alone = false) => setChosen(s ? alone || !now.current ? [s] : together(now.current, s) : []), []);
+  const [stretch, setStretch] = useState(false);               // dragging an end changes the speed of anything
+  const [pen, setPen] = useState(false);                       // the next drag across the picture draws a line
   const [time, setTime] = useState(0);
   const clock = useRef<(() => number | null) | null>(null);   // the picture on screen, lending the timeline its time while playing
   const [playing, setPlaying] = useState(false);
   const [pps, setPps] = useState(20);
   const [adding, setAdding] = useState("");
-  const [panel, setPanel] = useState<"" | "uploads" | "text" | "design" | "clips" | "keys">(() => phone() ? "" : "uploads");
+  const [panel, setPanel] = useState<"" | "uploads" | "text" | "shapes" | "design" | "clips" | "keys">(() => phone() ? "" : "uploads");
   const [tool, setTool] = useState<ToolName>("");
   const [mode, setMode] = useState<"edit" | "clip">("edit");   // clipping mode: windows slid over a video, instead of the timeline
   const [sending, setSending] = useState(false);                 // the export box
+  const [chat, setChat] = useState(() => { try { return localStorage.getItem("ai-open") === "1"; } catch { return false; } });
+  const showChat = (on: boolean) => { setChat(on); try { localStorage.setItem("ai-open", on ? "1" : "0"); } catch { /* storage is off */ } };
+  const [drawing, setDrawing] = useState("");                     // what is said while an animation is being made
+  const tried = useRef(new Set<string>());
   const formats = useRef<Formats>({video: [], audio: []});
   const [, setSteps] = useState(0);                              // redraws the undo buttons
   const past = useRef<Timeline[]>([]), future = useRef<Timeline[]>([]), before = useRef<Timeline | null>(null);
   const now = useRef<Timeline | null>(null); now.current = t;
+  const outside = useRef(0);                                     // how many changes by assistants this page has taken in
   const saver = useRef<any>(0), unsaved = useRef(false), namer = useRef<any>(0);
   const file = useRef<HTMLInputElement>(null), tracks = useRef<HTMLDivElement>(null);
   const clip = useRef<Clip[]>([]), fitted = useRef(false), was = useRef<any>({});
@@ -89,7 +99,7 @@ function Editor({pid}: {pid: string}) {
   const sel: Sel = picks[picks.length - 1] || null, many = picks.length > 1;
 
   useEffect(() => {
-    api(`/api/editor/${pid}`).then(p => { formats.current = p.formats; setProject(p); setT(p.timeline); }).catch(e => { app.say(e.message, "bad"); app.go("editor"); });
+    api(`/api/editor/${pid}`).then(p => { formats.current = p.formats; outside.current = p.outside || 0; setProject(p); setT(p.timeline); }).catch(e => { app.say(e.message, "bad"); app.go("editor"); });
     /* eslint-disable-next-line */
   }, [pid]);
 
@@ -109,13 +119,48 @@ function Editor({pid}: {pid: string}) {
     /* eslint-disable-next-line */
   }, [project]);
 
+  /* A new animation is drawn here, picture by picture, one at a time, so that it can be exported. */
+  useEffect(() => {
+    const next = assets.find(a => a.kind === "anim" && !a.ready && !tried.current.has(a.id));
+    if (!next || drawing) return;
+    tried.current.add(next.id);
+    setDrawing("Drawing the animation… 0%");
+    makeAnimation(pid, next, part => setDrawing(`Drawing the animation… ${Math.round(part * 100)}%`))
+      .then(p => setProject(p))
+      .catch(e => app.say(`The animation "${next.name}" could not be drawn: ${e.message}`, "bad"))
+      .finally(() => setDrawing(""));
+    /* eslint-disable-next-line */
+  }, [project, drawing]);
+
   const flush = useCallback(async () => {
     clearTimeout(saver.current);
     if (!unsaved.current || !now.current) return;
     unsaved.current = false;
-    try { await send(`/api/editor/${pid}`, {timeline: now.current}, "PUT"); }
-    catch (e: any) { unsaved.current = true; app.say(`Not saved: ${e.message}`, "bad"); }
+    try { await send(`/api/editor/${pid}`, {timeline: now.current, outside: outside.current}, "PUT"); }
+    catch (e: any) {
+      if (e.status === 409) { takeIn.current(); return; }
+      unsaved.current = true; app.say(`Not saved: ${e.message}`, "bad");
+    }
   }, [pid, app]);
+  /* Codex, Claude Code or a program changed this edit (through MCP or the API): show it, as one step that can be undone. */
+  const takeIn = useRef<() => void>(() => {});
+  takeIn.current = async () => {
+    try {
+      const p = await api(`/api/editor/${pid}`);
+      if ((p.outside || 0) <= outside.current) return;
+      outside.current = p.outside; unsaved.current = false; clearTimeout(saver.current);
+      if (now.current) { past.current = [...past.current.slice(-99), before.current || now.current]; future.current = []; before.current = null; }
+      now.current = p.timeline; setProject(p); setT(p.timeline); setSteps(n => n + 1);
+      app.say("An assistant changed this edit. Undo takes it back.", "ok");
+    } catch { /* tried again in a moment */ }
+  };
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      if (document.hidden || before.current) return;               // not in the middle of a drag
+      try { if ((await api(`/api/editor/${pid}/outside`)).outside > outside.current) takeIn.current(); } catch { /* the app is restarting */ }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [pid]);
   const later = useCallback(() => { unsaved.current = true; clearTimeout(saver.current); saver.current = setTimeout(flush, 700); }, [flush]);
   useEffect(() => () => { flush(); }, [flush]);
 
@@ -206,6 +251,28 @@ function Editor({pid}: {pid: string}) {
     const next = addText(now.current, at, size, words);
     change(next); setSel({kind: "texts", id: next.texts[next.texts.length - 1].id}); closeSheet();
   };
+  const put = (look: Partial<Drawn>) => {
+    if (!now.current) return;
+    const next = addShape(now.current, at, look);
+    change(next); setSel({kind: "shapes", id: next.shapes[next.shapes.length - 1].id}); closeSheet();
+  };
+  const [W, H] = SHAPES[t?.shape || "9:16"];
+  /* A line drawn by hand covers the whole frame, so its points stay where they were drawn. */
+  const drawn = (d: string) => { setPen(false); put({shape: "drawing", name: "Line", paths: [{d}], w: 1, ratio: round(H / W), fill: "", stroke: "#ffffff", line: 10}); };
+  const plane = () => {
+    if (!now.current) return;
+    const group = uid(), line = uid(), still = {x: 0.5, y: 0.5};
+    let next = addShape(now.current, at, {id: line, shape: "drawing", name: "Trail", paths: [{d: "M5 92C30 80 32 45 55 45S78 20 95 8"}], w: 1, ratio: round(H / W), fill: "", stroke: "#ffffff", dash: "dotted", group,
+      keys: [{t: 0, ...still, s: 1, d: 0, e: "inout"}, {t: 2.6, ...still, s: 1, d: 1}]});
+    next = addShape(next, at, {shape: "plane", name: "Paper plane", ratio: 0.8, w: 0.2, shadow: true, along: line, turn: true, group, keys: [{t: 0, ...still, s: 0.2, p: 0, e: "inout"}, {t: 2.6, ...still, s: 0.2, p: 1}]});
+    change(next); setSel({kind: "shapes", id: next.shapes[next.shapes.length - 1].id}); closeSheet();
+  };
+  const bind = () => {
+    if (!now.current || !many) return;
+    const off = tied(now.current, picks);
+    change(tie(now.current, picks, off ? undefined : uid()));
+    app.say(off ? "No longer a group." : "Tied together. Press one again to choose just that one.", "ok");
+  };
   const editWords = (which: Sel) => { if (which?.kind !== "texts") return; setSel(which); setTimeout(() => setTool("words"), 0); };
   const use = (a: Asset, where: Use) => {
     if (!now.current) return;
@@ -292,7 +359,7 @@ function Editor({pid}: {pid: string}) {
     const step = big ? FRAME : 5;                              // arrows jump 5 seconds; Shift takes one frame for fine work
     const run: Record<string, () => void> = {
       s: cut, q: () => away("left", big), w: () => away("right", big), delete: () => drop(big), backspace: () => drop(big),
-      k: () => { if (!many) keyframe(); }, e: () => { if (!many) extract(); }, t: () => write(80, "Your text"),
+      k: () => { if (!many) keyframe(); }, g: bind, r: () => setStretch(v => !v), e: () => { if (!many) extract(); }, t: () => write(80, "Your text"),
       arrowleft: () => seek(at - step), arrowright: () => seek(at + step),
       arrowup: () => seek([...cuts(now.current!)].reverse().find(m => m < at - 0.02) ?? 0),
       arrowdown: () => seek(cuts(now.current!).find(m => m > at + 0.02) ?? end),
@@ -301,7 +368,7 @@ function Editor({pid}: {pid: string}) {
       "[": () => { if (!many) grow(-1); }, "]": () => { if (!many) grow(1); },
       m: mute,
       z: () => { if (big) fit(); }, "?": () => setPanel("keys"), "/": () => { if (big) setPanel("keys"); },
-      escape: () => { if (tool) setTool(""); else if (sel) setSel(null); else setPanel(""); },
+      escape: () => { if (pen) setPen(false); else if (tool) setTool(""); else if (sel) setSel(null); else setPanel(""); },
     };
     if (run[k]) { stop(); run[k](); }
   });
@@ -343,14 +410,14 @@ function Editor({pid}: {pid: string}) {
   const videos = app.jobs.filter(j => j.kind !== "live" && j.title);
   const percentDone = Math.round((project.export?.progress || 0) * 100);
   const here = within();
-  const titles = {uploads: "Uploads", text: "Text", design: "Shape of the video", clips: "AI clips", keys: "Keyboard shortcuts"};
+  const titles = {uploads: "Uploads", text: "Text", shapes: "Shapes", design: "Shape of the video", clips: "AI clips", keys: "Keyboard shortcuts"};
   /* A button of the timeline bar: its picture, its name under it, and what it does when pointed at. */
   const barButton = (icon: string, name: string, tip: string, disabled: boolean, click: () => void, label = name) => (
     <button type="button" className="cv-ib cv-named" title={tip} aria-label={label} disabled={disabled} onClick={click}><E n={icon} /><span>{name}</span></button>
   );
 
   return (
-    <main id="main" className={`cv ${panel ? "open" : ""} ${item ? "picked" : ""}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); bring(e.dataTransfer.files); }}>
+    <main id="main" className={`cv ${panel ? "open" : ""} ${item ? "picked" : ""} ${chat && mode === "edit" ? "chatting" : ""}`} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); bring(e.dataTransfer.files); }}>
       <header className="cv-top">
         <button type="button" className="cv-ib" title="All edits" aria-label="All edits" onClick={async () => { await flush(); app.go("editor"); }}><E n="back" /></button>
         <input className="cv-name" aria-label="Name of this edit" value={project.name} onChange={e => { const v = e.target.value; setProject({...project, name: v}); clearTimeout(namer.current); namer.current = setTimeout(() => { send(`/api/editor/${pid}`, {name: v}, "PUT").catch(x => app.say(x.message, "bad")); }, 700); }} />
@@ -358,6 +425,7 @@ function Editor({pid}: {pid: string}) {
         <button type="button" className="cv-ib" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!future.current.length} onClick={redo}><E n="redo" /></button>
         <span className="grow" />
         {!fromClip && <button type="button" className={`cv-pill${mode === "clip" ? " on" : ""}`} aria-pressed={mode === "clip"} title="Clipping mode: slide windows over a video and make clips from them" onClick={() => setMode(mode === "clip" ? "edit" : "clip")}><E n="split" size={18} /><span>Clipping mode</span></button>}
+        <button type="button" className={`cv-pill${chat ? " on" : ""}`} aria-pressed={chat} title="AI chat: tell an AI what to do with this video" onClick={() => showChat(!chat)}><E n="spark" size={18} /><span>AI chat</span></button>
         <button type="button" className="cv-pill" title="Show Potential Clips" onClick={() => setPanel("clips")}><E n="spark" size={18} /><span>Show Potential Clips</span></button>
         {project.export?.state === "done" && <a className="cv-pill" title="Download the exported file" href={`/media/editor/${pid}/${project.export.file || "export.mp4"}?download=1&v=${project.export.at}`} download><E n="down" size={18} /><span>Download</span></a>}
         {mode === "edit" && <button type="button" className="cv-pill solid" title={fromClip ? "Save: make the clip again with these changes (Ctrl E)" : "Export (Ctrl E)"} disabled={exporting || !end} onClick={askExport}>{exporting ? `Exporting ${percentDone}%` : fromClip ? "Save" : "Export"}</button>}
@@ -368,6 +436,7 @@ function Editor({pid}: {pid: string}) {
         <Tool icon="design" label={t.shape} hint="The shape of the video" on={panel === "design"} onClick={() => open("design")} />
         <Tool icon="upload" label="Uploads" on={panel === "uploads"} onClick={() => open("uploads")} />
         <Tool icon="text" label="Text" on={panel === "text"} onClick={() => open("text")} />
+        <Tool icon="shapes" label="Shapes" on={panel === "shapes"} onClick={() => open("shapes")} />
         <Tool icon="spark" label="AI clips" hint="Let the AI find the best moments" on={panel === "clips"} onClick={() => open("clips")} />
         <Tool icon="keys" label="Keys" hint="?" on={panel === "keys"} className="desk end" onClick={() => open("keys")} />
       </nav>
@@ -377,6 +446,7 @@ function Editor({pid}: {pid: string}) {
         {panel === "uploads" && <Uploads pid={pid} project={project} assets={assets} videos={videos} adding={adding} onBrowse={() => file.current?.click()}
           onLink={addLink} onFromVideo={fromVideo} onUse={use} onRemove={removeFile} />}
         {panel === "text" && <TextPanel onAdd={write} />}
+        {panel === "shapes" && <ShapesPanel pen={pen} onPen={() => { setPen(p => !p); closeSheet(); }} onAdd={(name, look) => put({...look, name})} onPlane={plane} />}
         {panel === "design" && <Design timeline={t} styles={app.status.styles || {}} onChange={change} />}
         {panel === "clips" && <PotentialClips pid={pid} assets={assets} analysis={project.analysis || {}} onProject={news}
           onAdd={(a, start, len) => change(addToMain(now.current!, a, start, len))} />}
@@ -386,15 +456,20 @@ function Editor({pid}: {pid: string}) {
       {mode === "clip" && <ClipMode pid={pid} project={project} assets={assets} shape={t.shape} onProject={news} onUploads={() => open("uploads")} />}
       {mode === "edit" && <section className="cv-stage" aria-label="Preview">
         {(many || item) && <div className="cv-context">
-          {many ? <ManyBar count={picks.length} onCopy={dup} onDelete={() => drop()} onRipple={() => drop(true)} onDone={() => setSel(null)} />
-            : item ? <ContextBar sel={sel!} item={item} asset={asset} tool={tool} local={here.local} onTool={setTool} onChange={set} onSplit={cut} onCopy={dup}
+          {many ? <ManyBar count={picks.length} tied={tied(t, picks)} tool={tool} onTool={setTool} onTie={bind} onCopy={dup} onDelete={() => drop()} onRipple={() => drop(true)} onDone={() => setSel(null)} />
+            : item ? <ContextBar sel={sel!} item={item} asset={asset} first={sel!.kind === "main" && t.main[0]?.id === item.id} tool={tool} local={here.local} onTool={setTool} onChange={set} onSplit={cut} onCopy={dup}
             onDelete={() => drop()} onRipple={() => drop(true)} onKey={keyframe} onStill={still} onExtract={extract} onDone={() => setSel(null)} />
             : null}
         </div>}
-        {item && !many && !item.gap && tool && <ToolCard sel={sel!} item={item} asset={asset} tool={tool} local={here.local} timeline={t} onClose={() => setTool("")} onLive={live} onDone={done} onChange={set} />}
+        {item && !many && !item.gap && tool && <ToolCard key={item.id} sel={sel!} item={item} asset={asset} assets={assets} onTimeline={change} tool={tool} local={here.local} timeline={t} onClose={() => setTool("")} onLive={live} onDone={done} onChange={set} />}
+        {many && tool === "speed" && <div className="cv-card" role="group" aria-label="Speed">
+          <header><b>Speed</b><button type="button" className="cv-ib" onClick={() => setTool("")} aria-label="Close"><E n="close" size={16} /></button></header>
+          <VStack gap={2}><Pace timeline={t} picks={picks} assets={assets} onChange={change} /></VStack>
+        </div>}
         <div className="cv-canvas" onPointerDown={e => { if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("ed-stage-wrap")) setSel(null); }}>
-          <Stage pid={pid} timeline={t} assets={assets} time={time} playing={playing} sel={sel} clock={clock} onSelect={setSel} onLive={live} onDone={done} onEdit={editWords} />
+          <Stage pid={pid} timeline={t} assets={assets} time={time} playing={playing} picks={picks} clock={clock} pen={pen} onPen={drawn} onSelect={setSel} onLive={live} onDone={done} onEdit={editWords} />
         </div>
+        {drawing && <div className="cv-note"><Banner status="info" title={drawing} /></div>}
         {project.export?.state === "error" && <div className="cv-note"><Banner status="error" title={project.export.error} /></div>}
       </section>}
 
@@ -407,6 +482,7 @@ function Editor({pid}: {pid: string}) {
           {barButton("trimLeft", "Trim left", "Remove what is left of the playhead, leaving a gap (Q)", !end, () => away("left"))}
           {barButton("trimRight", "Trim right", "Remove what is right of the playhead, leaving a gap (W)", !end, () => away("right"))}
           {barButton("trash", "Delete", "Delete what is selected, leaving a gap (Delete)", !item, () => drop(), "Delete selected")}
+          <button type="button" className={`cv-ib cv-named${stretch ? " on" : ""}`} aria-pressed={stretch} title="Stretch: dragging an end changes the speed instead of cutting (R). Without it, hold Alt to swap the two" onClick={() => setStretch(!stretch)}><E n="stretch" /><span>Stretch</span></button>
           <span className="cv-sep" />
           <span className="cv-ripple" title="Ripple: what comes after moves back, so no gap is left">Close gap</span>
           {barButton("rippleLeft", "Left", "Ripple trim left: remove it and close the gap (Shift Q)", !end, () => away("left", true), "Ripple trim left")}
@@ -419,10 +495,15 @@ function Editor({pid}: {pid: string}) {
           <button type="button" className="cv-ib" title="Zoom in (Ctrl +)" aria-label="Zoom in" onClick={() => zoomBy(1.25)}><E n="plus" size={16} /></button>
           <button type="button" className="cv-ib" title="Fit the whole video (Shift Z)" aria-label="Fit the whole video" onClick={() => fit()}><E n="frame" size={18} /></button>
         </div>
-        <Tracks pid={pid} timeline={t} assets={assets} time={at} pps={pps} picks={picks} box={tracks} onSelect={setSel} onPick={setChosen} onSeek={seek} onLive={live} onDone={done}
+        <Tracks pid={pid} timeline={t} assets={assets} time={at} pps={pps} picks={picks} box={tracks} stretch={stretch} onTransition={id => {
+            const n = t.main.findIndex(x => x.id === id), long = t.main[n].transition?.len || 0.5;
+            setSel({kind: "main", id}, true); seek(startOf(t, "main", n) + long / 2); setTimeout(() => setTool("transition"), 0);
+          }} onSelect={setSel} onPick={setChosen} onSeek={seek} onLive={live} onDone={done}
           onZoom={zoomBy} onAdd={() => setPanel("uploads")} onEdit={editWords} />
       </section>}
 
+      {chat && mode === "edit" && <AiChat pid={pid} time={at} timeline={() => now.current!} onClose={() => showChat(false)}
+        onResult={(next, assets) => { setProject((p: any) => ({...p, assets})); if (next) { setSel(null); change(next); } }} />}
       <input ref={file} type="file" hidden multiple accept="video/*,audio/*,image/png,image/jpeg,image/webp,.mkv" onChange={e => { bring(e.target.files); e.target.value = ""; }} />
       <ExportDialog open={sending} onClose={() => setSending(false)} formats={formats.current} shape={t.shape} onExport={doExport} />
     </main>

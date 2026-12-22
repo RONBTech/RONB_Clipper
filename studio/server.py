@@ -18,9 +18,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from . import (
-    api_common as common,
-)
-from . import (
+    anim_box,
     app_api,
     auth,
     clip_api,
@@ -46,6 +44,9 @@ from . import (
     tasks,
     transcribe,
     upload_api,
+)
+from . import (
+    api_common as common,
 )
 from . import tools as _tools
 from .models import CreatorInput
@@ -89,7 +90,7 @@ PAGES = {
 CSP = (
     "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net; "
     "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; "
-    "frame-src https://player.twitch.tv https://www.youtube-nocookie.com https://player.kick.com; "
+    "frame-src 'self' https://player.twitch.tv https://www.youtube-nocookie.com https://player.kick.com; "
     "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://accounts.google.com"
 )
 
@@ -180,11 +181,12 @@ class Gate:
 
             def add_security_headers(headers, status):
                 """Every answer gets these, including a refusal from the gate before the app runs."""
+                sealed = path == anim_box.PATH  # the box the AI's drawing code runs in: only this app may hold it
                 headers += [
                     (b"x-content-type-options", b"nosniff"),
-                    (b"x-frame-options", b"DENY"),
+                    (b"x-frame-options", b"SAMEORIGIN" if sealed else b"DENY"),
                     (b"referrer-policy", b"strict-origin-when-cross-origin"),
-                    (b"content-security-policy", CSP.encode()),
+                    (b"content-security-policy", (anim_box.CSP if sealed else CSP).encode()),
                     (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
                 ]
                 if config.HTTPS:
@@ -220,9 +222,12 @@ class Gate:
                 # headers claim, so nobody can fill the server's memory by posting junk.
                 piece = method == "PUT" and path.startswith("/api/upload/")
                 brought = method == "POST" and path.startswith("/api/editor/") and path.endswith("/assets")  # a file for the editor
+                drawn = method == "POST" and path.startswith("/api/editor/") and path.endswith("/frames")  # an animation's pictures
                 cap = (
                     ((min(config.MAX_UPLOAD_MB, config.UPLOAD_PART_MB) if piece else config.MAX_UPLOAD_MB) + 8) * 1024 * 1024
                     if path == "/api/upload" or piece or brought
+                    else 40 * 1024 * 1024
+                    if drawn
                     else 256 * 1024
                 )
                 try:

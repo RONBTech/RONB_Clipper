@@ -5,11 +5,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from . import anim_box, config, ctx, editor, editor_ai, editor_clip, editor_commands, editor_windows, media, tasks
 from . import api_common as common
-from . import config, ctx, editor, editor_clip, editor_windows, media
 
 router = APIRouter()
 
@@ -21,6 +21,7 @@ class NewProject(BaseModel):
 class ProjectChanges(BaseModel):
     name: str | None = None
     timeline: dict[str, Any] | None = None
+    outside: int | None = None
 
 
 class ExportChoice(BaseModel):
@@ -46,6 +47,20 @@ class FromLink(BaseModel):
 
 class FromVideo(BaseModel):
     job: str
+
+
+class ChatAsk(BaseModel):
+    provider: str
+    model: str = ""
+    message: str
+    history: list[Any] = []
+    timeline: dict[str, Any]
+    at: float = 0
+    drawn: str = "ask"
+
+
+class CommandList(BaseModel):
+    commands: list[Any]
 
 
 class FindClips(BaseModel):
@@ -82,7 +97,30 @@ def project(pid: str):
 
 @router.put("/api/editor/{pid}")
 def change(pid: str, body: ProjectChanges):
-    return _do(editor.save, pid, body.timeline, body.name)
+    """`outside` is how many changes by assistants or programs the page has taken in. When there are newer ones, its
+    timeline is not saved over them (409)."""
+    try:
+        return _do(editor.save, pid, body.timeline, body.name, body.outside)
+    except editor.Newer as error:
+        raise HTTPException(409, "This edit was changed from outside.") from error
+
+
+@router.get("/api/editor/{pid}/outside")
+def outside(pid: str):
+    """How many times something other than the page changed this edit. An open editor asks every few seconds."""
+    return {"outside": _do(editor.get, pid).get("outside", 0)}
+
+
+@router.get("/api/editor-commands")
+def commands():
+    """Every command that can change a timeline, and what each takes."""
+    return {"commands": editor_commands.listing()}
+
+
+@router.post("/api/editor/{pid}/commands")
+def run_commands(pid: str, body: CommandList):
+    """Change the timeline with commands (GET /api/editor-commands lists them). They run in order, all or none."""
+    return _do(editor_commands.apply, pid, body.commands)
 
 
 @router.delete("/api/editor/{pid}")
@@ -178,6 +216,50 @@ def render_windows(pid: str, body: WindowRender):
     common.throttle("editwin:" + ctx.uid(), 30, 600)
     common.quota()
     return _do(editor_windows.render_all, pid, body.ids, body.how, body.shape, body.fit, body.captions)
+
+
+@router.get(anim_box.PATH, include_in_schema=False)
+def animation_box():
+    return HTMLResponse(anim_box.PAGE)
+
+
+@router.get("/api/editor-ai")
+def chat_options():
+    return editor_ai.options()
+
+
+@router.post("/api/editor/{pid}/chat")
+def chat(pid: str, body: ChatAsk):
+    """Ask the chosen AI. The answer is read through /api/tasks/{id}."""
+    common.throttle("editorchat:" + ctx.uid(), 30, 600, "That's a lot of requests in a short time. Wait a few minutes.")
+    _do(editor.get, pid)
+    return {
+        "id": tasks.submit(
+            "Editor chat", editor_ai.chat, pid, body.provider, body.model, body.message, body.history, body.timeline, body.at, body.drawn
+        )
+    }
+
+
+@router.post("/api/editor/{pid}/assets/{aid}/frames")
+def add_frames(pid: str, aid: str, files: list[UploadFile] = File(...)):
+    def read():
+        if len(files) > 40:
+            raise editor.Problem("Too many pictures at once.")
+        frames = []
+        for f in files:
+            name = f.filename or ""
+            if not name.removesuffix(".png").isdigit():
+                raise editor.Problem("Each picture is named by its number.")
+            frames.append((int(name.removesuffix(".png")), f.file.read(8 * 1024 * 1024 + 1)))
+        editor.add_frames(pid, aid, frames)
+        return {"ok": True}
+
+    return _do(read)
+
+
+@router.post("/api/editor/{pid}/assets/{aid}/drawn")
+def animation_drawn(pid: str, aid: str):
+    return _do(editor.finish_animation, pid, aid)
 
 
 @router.get("/media/editor/{pid}/{name}")

@@ -53,6 +53,10 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/editor.py`, `studio/editor_api.py` | The manual editor: projects, imported files, the timeline, export, and Show Potential Clips |
 | `studio/editor_windows.py` | Clipping mode of the manual editor: windows over a video, made into files or one back-to-back video |
 | `studio/editor_clip.py` | Edit clip: puts a finished clip on the editor's timeline, and Save makes it again in the background and puts it back |
+| `studio/editor_commands.py` | Every change that can be made to a timeline, as commands. The AI chat, MCP (`edit_timeline`) and the API all use this one list, and the guide they read is written from it. A new editing feature needs a command here and a tool in the editor |
+| `studio/shapes.py`, `studio/shapes.json`, `frontend/src/shapes.tsx` | Shapes: drawn objects with keyframes. Drawn twice with the same sums, in Python for the export and in the page for the preview: change them together |
+| `studio/editor_ai.py` | The editor's AI chat: asks Claude Code, Codex or a saved AI key, and carries out the commands and animations it answers with |
+| `studio/anim_box.py`, `frontend/src/anim.tsx` | The sealed box that AI-written drawing code runs in (no origin, no network), and turning its pictures into an animation. Never run that code anywhere else |
 | `studio/speaker.py`, `studio/voices.py` | The "Follow speaker" layout: faces, mouths and voices, to say who to show when. `studio/faces/` holds the face model |
 | `studio/media.py` | Downloading (yt-dlp), probing, audio |
 | `studio/auth.py`, `studio/account.py` | Local owner identity and deleting clips/videos/creators |

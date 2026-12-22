@@ -1,0 +1,15 @@
+{
+  "ellipse": {"name": "Circle", "ratio": 1, "paths": [{"d": "M50 0C77.61 0 100 22.39 100 50C100 77.61 77.61 100 50 100C22.39 100 0 77.61 0 50C0 22.39 22.39 0 50 0Z"}]},
+  "triangle": {"name": "Triangle", "ratio": 0.87, "paths": [{"d": "M50 0L100 100L0 100Z"}]},
+  "star": {"name": "Star", "ratio": 0.95, "paths": [{"d": "M50 0L61.8 38.2L100 38.2L69.1 61.8L80.9 100L50 76.4L19.1 100L30.9 61.8L0 38.2L38.2 38.2Z"}]},
+  "heart": {"name": "Heart", "ratio": 0.92, "paths": [{"d": "M50 100C20 72 0 54 0 29C0 12 12 0 27 0C37 0 46 6 50 15C54 6 63 0 73 0C88 0 100 12 100 29C100 54 80 72 50 100Z"}]},
+  "bubble": {"name": "Speech bubble", "ratio": 0.8, "paths": [{"d": "M14 0L86 0C94 0 100 7 100 16L100 60C100 69 94 76 86 76L46 76L24 100L26 76L14 76C6 76 0 69 0 60L0 16C0 7 6 0 14 0Z"}]},
+  "tick": {"name": "Tick", "ratio": 0.75, "line": true, "paths": [{"d": "M4 52L36 94L96 6"}]},
+  "line": {"name": "Line", "ratio": 0.02, "line": true, "paths": [{"d": "M0 50L100 50"}]},
+  "arrow": {"name": "Arrow", "ratio": 0.4, "line": true, "paths": [{"d": "M0 50L97 50"}, {"d": "M74 8L98 50L74 92"}]},
+  "plane": {"name": "Paper plane", "ratio": 0.8, "paths": [
+    {"d": "M100 50L0 0L24 44Z", "shade": 0},
+    {"d": "M100 50L24 44L20 92L38 60Z", "shade": 0.38},
+    {"d": "M100 50L38 60L62 88Z", "shade": 0.12}
+  ]}
+}

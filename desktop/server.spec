@@ -7,6 +7,7 @@ from PyInstaller.utils.hooks import collect_all, collect_submodules
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))  # the repository folder (this file sits in desktop/)
 
 datas, binaries, hidden = [(os.path.join(ROOT, "web"), "web"), (os.path.join(ROOT, "studio", "fonts"), "studio/fonts")], [], []
+datas += [(os.path.join(ROOT, "studio", "shapes.json"), "studio")]  # the ready-made shapes of the editor
 datas += [(os.path.join(ROOT, "studio", "faces"), "studio/faces")]  # the face finder used to follow the speaker
 for pkg in ("sherpa_onnx", "ctranslate2", "cv2", "soundfile", "yt_dlp", "yt_dlp_ejs", "uvicorn", "pydantic", "multipart", "certifi"):
     d, b, h = collect_all(pkg)

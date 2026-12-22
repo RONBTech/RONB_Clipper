@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from "react";
-import {Asset, Picked, Sel, Timeline, TrackKind, clamp, lanes, length, mainStarts, moveMany, patch, resize, round, stamp, total} from "./editorModel";
+import {Asset, Key, Picked, Sel, TRANSITIONS, Timeline, TrackKind, clamp, drawnKind, find, lanes, length, mainStarts, moveMany, patch, repace, resize, round, spanOf, stamp, together, total} from "./editorModel";
 import {thumbUrl} from "./EditorStage";
 import {api} from "./store";
 import {E} from "./editorIcons";
@@ -7,14 +7,18 @@ import {E} from "./editorIcons";
 /* The timeline: a ruler, the video track and the rows that have something on them (words, pictures and video on top,
    audio below). Drag an item to move it, drag its ends to trim it (holding Shift closes or pushes: a ripple trim),
    press on the ruler to move the playhead. Dragging an item on the video track changes the order. The small diamonds
-   are keyframes. With a finger, a tap selects first, so that swiping still scrolls.
+   are keyframes: drag one to another moment. With a finger, a tap selects first, so that swiping still scrolls.
+
+   Dragging an end has two meanings, as in any editor. A cut shows less of the thing. A stretch shows all of it in less
+   or more time. Video and sound are cut, drawn things are stretched (their movement always finishes); Alt does the
+   other one, and the Stretch button stretches everything.
 
    Several at once: Shift-click chooses a run of items, Ctrl-click (⌘ on a Mac) adds or removes one, and dragging with
    the right mouse button draws a box that chooses everything it touches. A dark line marks every split. */
 
-const HEIGHT: Record<TrackKind, number> = {texts: 26, overlays: 30, main: 54, sounds: 52};
-const ORDER: TrackKind[] = ["texts", "overlays", "main", "sounds"];
-const NAMES: Record<TrackKind, string> = {texts: "Text", overlays: "On top", main: "Video", sounds: "Audio"};
+const HEIGHT: Record<TrackKind, number> = {texts: 26, shapes: 26, overlays: 30, main: 54, sounds: 52};
+const ORDER: TrackKind[] = ["texts", "shapes", "overlays", "main", "sounds"];
+const NAMES: Record<TrackKind, string> = {texts: "Text", shapes: "Shapes", overlays: "On top", main: "Video", sounds: "Audio"};
 export const GUTTER = 58;                       // room at the left for each row's name
 
 type Wave = {per_second: number; peaks: number[]};
@@ -52,14 +56,16 @@ function Shape({wave, from, len, volume}: {wave?: Wave; from: number; len: numbe
   return <svg className="tl-wave" viewBox={`0 0 ${count} 100`} preserveAspectRatio="none" aria-hidden="true"><path d={d} /></svg>;
 }
 
-type Drag = {kind: TrackKind; id: string; mode: "move" | "left" | "right"; px: number; from: Timeline; moved: boolean; group: Set<string>};
+type Drag = {kind: TrackKind; id: string; mode: "move" | "left" | "right"; px: number; from: Timeline; moved: boolean; group: Set<string>; fresh: boolean};
 type Area = {x: number; y: number; keep: Picked[]; hit: Picked | null; moved: boolean};
 
-export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, onPick, onSeek, onLive, onDone, onZoom, onAdd, onEdit}: {
+export function Tracks({pid, timeline, assets, time, pps, picks, box, stretch, onSelect, onPick, onSeek, onLive, onDone, onZoom, onAdd, onEdit, onTransition}: {
   pid: string; timeline: Timeline; assets: Asset[]; time: number; pps: number; picks: Picked[]; box: React.RefObject<HTMLDivElement | null>;
-  onSelect: (s: Sel) => void; onPick: (list: Picked[]) => void; onSeek: (t: number) => void; onLive: (t: Timeline) => void; onDone: () => void;
+  stretch: boolean; onSelect: (s: Sel, alone?: boolean) => void; onPick: (list: Picked[]) => void; onSeek: (t: number) => void; onLive: (t: Timeline) => void; onDone: () => void;
   onZoom: (factor: number) => void; onAdd: () => void; onEdit: (s: Sel) => void;
+  onTransition: (id: string) => void;
 }) {
+  const [told, setTold] = useState<{x: number; y: number; words: string} | null>(null);     // what an edge drag is doing, beside the mouse
   const drag = useRef<Drag | null>(null);
   const scrub = useRef(false);
   const inner = useRef<HTMLDivElement>(null);
@@ -161,15 +167,26 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
     return Math.abs(near - value) * pps <= 7 ? near : value;
   };
 
-  function moved(d: Drag, dx: number, ripple: boolean): Timeline {
+  function moved(d: Drag, dx: number, ripple: boolean, other: boolean): Timeline {
     const {from, kind, id, mode} = d;
     const list = from[kind] as any[], i = list.findIndex(x => x.id === id);
     if (i < 0) return from;
     const item = list[i], delta = dx / pps;
+    if (mode !== "move" && (stretch || drawnKind(kind, item, assets) !== other)) {
+      const all = [...d.group].map(one => [...picks, ...together(from, {kind, id})].find(s => s.id === one) || {kind, id: one});
+      const [first, last] = spanOf(from, all), starts = kind === "main" ? mainStarts(from)[i] : item.start, edge = mode === "left" ? starts : starts + item.len;
+      const to = kind === "main" ? edge + delta : snap(edge + delta, from, d.group);
+      const times = mode === "right" ? (edge - first) / Math.max(0.1, to - first) : (last - edge) / Math.max(0.1, last - Math.max(0, to));
+      const next = repace(from, all, times, assets, mode === "right" || kind === "main" ? "start" : "end"), now: any = find(next, {kind, id});
+      setTold(t => t && {...t, words: `${now.speed ? `${now.speed.toFixed(2)}× speed` : times > 1.004 ? `${times.toFixed(2)}× faster` : times < 0.996 ? `${(1 / times).toFixed(2)}× slower` : "Same speed"} · ${now.len.toFixed(1)}s`});
+      return next;
+    }
     if (mode !== "move") {
       let by = delta;
       if (kind !== "main") { const edge = mode === "left" ? item.start : item.start + item.len; by = snap(edge + delta, from, d.group) - edge; }
-      return resize(from, kind, id, mode, by, ripple, assets);
+      const next = resize(from, kind, id, mode, by, ripple, assets), now: any = find(next, {kind, id});
+      setTold(t => t && {...t, words: `Cut · ${(now?.len ?? 0).toFixed(1)}s`});
+      return next;
     }
     if (d.group.size > 1) {
       let by = delta;
@@ -189,7 +206,7 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
   }
 
   const grab = (kind: TrackKind, id: string, mode: Drag["mode"]) => ({
-    onClick: (e: React.MouseEvent) => { e.stopPropagation(); if (finger.current) onSelect({kind, id}); },
+    onClick: (e: React.MouseEvent) => { e.stopPropagation(); if (finger.current && !has(id)) onSelect({kind, id}); },
     onDoubleClick: () => onEdit({kind, id}),
     onPointerDown: (e: React.PointerEvent) => {
       if (e.button !== 0) return;
@@ -198,10 +215,13 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
       e.preventDefault(); e.stopPropagation();
       if (mode === "move" && (e.shiftKey || e.ctrlKey || e.metaKey)) { pickWith(kind, id, e.shiftKey && !(e.ctrlKey || e.metaKey)); return; }
       e.currentTarget.setPointerCapture(e.pointerId);
-      const together = mode === "move" && picks.length > 1 && has(id);     // dragging one of several takes them all
-      if (!together) onSelect({kind, id});
+      // dragging one of several takes them all, and so does stretching one; what is tied in a group is chosen together
+      const cuts = mode !== "move" && !(stretch || drawnKind(kind, find(timeline, {kind, id}), assets) !== e.altKey);
+      const fresh = !has(id), group = cuts ? [{kind, id}] : fresh ? together(timeline, {kind, id}) : picks;
+      if (cuts) { if (picks.length !== 1 || fresh) onSelect({kind, id}, true); } else if (fresh) onSelect({kind, id});
+      if (mode !== "move") setTold({x: e.clientX, y: e.clientY, words: cuts ? "Cut" : "Speed"});
       if (kind === "main" && mode === "move" && timeline.main.find(x => x.id === id)?.gap) return;     // empty time isn't dragged
-      drag.current = {kind, id, mode, px: e.clientX, from: timeline, moved: false, group: new Set(together ? picks.map(s => s.id) : [id])};
+      drag.current = {kind, id, mode, px: e.clientX, from: timeline, moved: false, group: new Set(group.map(s => s.id)), fresh};
     },
     onPointerMove: (e: React.PointerEvent) => {
       const d = drag.current;
@@ -210,17 +230,44 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
       const dx = e.clientX - d.px;
       if (!d.moved && Math.abs(dx) < 3) return;
       d.moved = true;
-      onLive(moved(d, dx, e.shiftKey));
+      if (d.mode !== "move") setTold(t => t && {...t, x: e.clientX, y: e.clientY});
+      onLive(moved(d, dx, e.shiftKey, e.altKey));
     },
     onPointerUp: (e: React.PointerEvent) => {
       const d = drag.current;
       if (!d) return;                                              // the right button's box is finished further out
       e.stopPropagation();
       if (d.moved) onDone();
-      else if (d.group.size > 1) onSelect({kind, id});             // a plain click on one of several keeps just it
-      drag.current = null;
+      else if (d.group.size > 1 && !d.fresh) onSelect({kind, id}, true);             // a plain click on one of several keeps just it
+      drag.current = null; setTold(null);
     },
-    onPointerCancel: () => { drag.current = null; },
+    onPointerCancel: () => { drag.current = null; setTold(null); },
+  });
+
+  /* A keyframe: a press goes to it, a drag puts it at another moment of the item. */
+  const key = useRef<{id: string; kind: TrackKind; n: number; px: number; from: Timeline; moved: boolean} | null>(null);
+  const diamond = (kind: TrackKind, item: any, n: number, start: number) => ({
+    onClick: (e: React.MouseEvent) => e.stopPropagation(),
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      onSelect({kind, id: item.id}, true); onSeek(clamp(start + item.keys[n].t, 0, end));
+      key.current = {id: item.id, kind, n, px: e.clientX, from: timeline, moved: false};
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      const d = key.current;
+      if (!d) return;
+      e.stopPropagation();
+      if (!d.moved && Math.abs(e.clientX - d.px) < 3) return;
+      d.moved = true;
+      const was: any = find(d.from, {kind: d.kind, id: d.id}), keys: Key[] = was.keys;
+      const low = d.n ? keys[d.n - 1].t + 0.05 : 0, high = d.n < keys.length - 1 ? keys[d.n + 1].t - 0.05 : was.len;
+      const t = round(clamp(keys[d.n].t + (e.clientX - d.px) / pps, low, Math.max(low, high)));
+      onLive(patch(d.from, d.kind, d.id, {keys: keys.map((k, i) => i === d.n ? {...k, t} : k)}));
+    },
+    onPointerUp: (e: React.PointerEvent) => { e.stopPropagation(); if (key.current?.moved) onDone(); key.current = null; },
+    onPointerCancel: () => { key.current = null; },
   });
 
   /* The line across a sound is its volume: drag it up or down. Dragging one of several chosen sounds sets them all. */
@@ -302,13 +349,15 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
                 );
                 const asset = item.asset ? byId(item.asset) : undefined;
                 const start = kind === "main" ? starts[list.indexOf(item)] : item.start;
-                const label = kind === "texts" ? item.text || "Text" : asset?.name || "Missing file";
-                const strip = kind !== "sounds" && asset && asset.kind !== "audio" ? {backgroundImage: `url("${thumbUrl(pid, asset, kind === "main" || kind === "overlays" ? item.in : undefined)}")`} : {};
+                const label = kind === "texts" ? item.text || "Text" : kind === "shapes" ? item.name || item.shape : asset?.name || "Missing file";
+                const strip = kind !== "sounds" && asset && asset.kind !== "audio" && (asset.kind !== "anim" || asset.ready) ? {backgroundImage: `url("${thumbUrl(pid, asset, kind === "main" || kind === "overlays" ? item.in : undefined)}")`} : {};
                 const number = kind === "main" ? list.slice(0, list.indexOf(item) + 1).filter(x => !x.gap).length : 0;
                 return (
                   <div key={item.id} data-item={item.id} data-kind={kind} className={`tl-item k-${kind} ${has(item.id) ? (picks.length > 1 ? "on" : "on only") : ""}`} title={label}
                     style={{left: start * pps + 3, width: Math.max(10, item.len * pps - 6), top: (rows.row[item.id] || 0) * HEIGHT[kind] + 2, height: HEIGHT[kind] - 4, ...strip}}
                     {...grab(kind, item.id, "move")}>
+                    {asset?.kind === "anim" && <em className="tl-tag" title="Drawn by code as one video. Its speed, place and size can be changed; for parts you can edit, use shapes">video</em>}
+                    {item.speed && <em className="tl-tag" title={`Plays at ${item.speed}× speed`}>{Number(item.speed.toFixed(2))}×</em>}
                     <span>{kind !== "main" ? label : `${number} · ${item.len < 60 ? `${item.len.toFixed(1)}s` : `${Math.floor(item.len / 60)}:${String(Math.floor(item.len % 60)).padStart(2, "0")}`}`}</span>
                     {kind === "sounds" && <>
                       <Shape wave={waves[item.asset]} from={item.in} len={item.len} volume={item.volume} />
@@ -316,14 +365,18 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
                         <em>{Math.round(item.volume * 100)}%</em>
                       </b>
                     </>}
-                    {item.keys?.map((k: {t: number}) => k.t <= item.len + 0.001 && <b key={k.t} className="tl-key" style={{left: clamp(k.t * pps, 7, Math.max(7, item.len * pps - 7))}} title="Keyframe"
-                      onPointerDown={e => { e.stopPropagation(); onSelect({kind, id: item.id}); onSeek(clamp(start + k.t, 0, end)); }} onClick={e => e.stopPropagation()} />)}
+                    {item.keys?.map((k: {t: number}, n: number) => k.t <= item.len + 0.001 && <b key={n} className="tl-key" style={{left: clamp(k.t * pps, 7, Math.max(7, item.len * pps - 7))}} title="Keyframe: drag to move it in time" {...diamond(kind, item, n, start)} />)}
                     <i className="tl-h left" {...grab(kind, item.id, "left")} />
                     <i className="tl-h right" {...grab(kind, item.id, "right")} />
                   </div>
                 );
               })}
               {splits.map(a => <b key={a.id} className="tl-cut" aria-hidden="true" style={{left: a.start * pps, top: a.row * HEIGHT[kind], height: HEIGHT[kind]}} />)}
+              {kind === "main" && timeline.main.map((x, n) => n > 0 && !x.gap && !timeline.main[n - 1].gap && x.len * pps > 24 && (
+                <button key={`t${x.id}`} type="button" className={`tl-trans ${x.transition ? "set" : ""}`} style={{left: starts[n] * pps}}
+                  title={x.transition ? `${TRANSITIONS.find(k => k[0] === x.transition!.kind)?.[1]}, ${x.transition.len}s` : "Add a transition"} aria-label={x.transition ? "Change the transition" : "Add a transition"}
+                  onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onTransition(x.id); }}><E n="transition" size={12} /></button>
+              ))}
               {kind === "main" && <button type="button" className="tl-add" style={{left: total(timeline) * pps + 6}} title="Add media" aria-label="Add media"
                 onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); onAdd(); }}><E n="plus" /></button>}
             </div>
@@ -332,6 +385,7 @@ export function Tracks({pid, timeline, assets, time, pps, picks, box, onSelect, 
         })}
         <div className="tl-head" style={{left: GUTTER + time * pps}} />
         {drawn && <div className="tl-area" style={drawn} />}
+        {told && <div className="tl-told" style={{left: told.x, top: told.y}}>{told.words}</div>}
       </div>
     </div>
   );
