@@ -28,4 +28,4 @@ The migration runs in the database transaction used by startup. PostgreSQL drops
 
 Stop the newer app before restoring. Restore both the database and matching data-folder backup, then check out the previous application version and install its dependencies. Do not run an older app against a database already changed by a newer migration unless that older version explicitly supports the newer schema.
 
-See [README.md](../README.md#backups-and-recovery) for backup and restore commands.
+See [Your data and backups](data-and-backups.md#backups-and-recovery) for backup and restore commands.

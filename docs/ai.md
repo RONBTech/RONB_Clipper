@@ -5,11 +5,49 @@ RONB Clips needs something to choose the best moments and write titles. There ar
 | | Costs | Good for |
 |---|---|---|
 | [Codex or Claude Code](#codex-and-claude-code) | Nothing extra, if you have a plan with them | Asking for clips in your own words |
-| [An online service](../README.md#choose-your-ai) (Gemini, OpenAI, Claude, Grok, Groq, OpenRouter) | Pay for what you use | Clips made by themselves, and live streams |
+| [An online service](#an-online-service) (Gemini, OpenAI, Claude, Grok, Groq, OpenRouter) | Pay for what you use | Clips made by themselves, and live streams |
 | [An OpenAI-compatible service](#an-openai-compatible-service) | Depends on the service | Your company's server, LM Studio, vLLM and the like |
 | [Ollama](#ollama) | Free | Keeping everything on your own computer |
 
 You can use Codex or Claude Code next to any of the others.
+
+## An online service
+
+RONB Clips needs a chat model that can return JSON. The easy way is in the dashboard: **Settings, AI**. Pick the
+service, paste your key, press **Find models** to choose from the service's own list, then **Save and test**. The
+key is kept in the data folder on your machine and is never shown again.
+
+<p align="center"><img src="assets/screen-settings.png" alt="Settings, AI: choose a service, paste a key, find models, save and test" width="80%"></p>
+
+When running from the source code, the same three things can go in a `.env` file. What is saved in the dashboard wins:
+
+```ini
+RONBCLIPS_AI_PROVIDER=gemini
+RONBCLIPS_AI_MODELS=gemini-2.5-flash
+RONBCLIPS_AI_KEY=your-key-here
+```
+
+| Service | `RONBCLIPS_AI_PROVIDER` | Where to get a key |
+|---|---|---|
+| Google Gemini | `gemini` | https://aistudio.google.com/apikey |
+| OpenAI | `openai` | https://platform.openai.com/api-keys |
+| Grok (xAI) | `xai` | https://console.x.ai |
+| Groq | `groq` | https://console.groq.com/keys |
+| OpenRouter (many models, one key) | `openrouter` | https://openrouter.ai/keys |
+| Claude | `anthropic` | https://console.anthropic.com |
+| A model on your own machine, no key ([how](#ollama)) | `ollama` | https://ollama.com |
+| Any OpenAI-compatible address: also set `RONBCLIPS_AI_BASE_URL` ([how](#an-openai-compatible-service)) | `custom` | |
+
+> **Codex or Claude Code** can do the thinking instead, with no key at all: you ask for clips there, and they get made
+> here. Turn it on under **Settings, Codex & Claude Code**. See [Codex and Claude Code](#codex-and-claude-code).
+
+- `RONBCLIPS_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the
+  service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
+- A fast, inexpensive model is the right choice. A one-hour video is read in about four requests.
+- You pay the AI service directly for what you use. The **AI usage** page in the app shows how many requests and
+  tokens each video took.
+- Speech to text does not use the AI service. It runs on your own machine, so audio never leaves it, unless you add an
+  ElevenLabs key and choose it for a video: then that video's sound is sent to ElevenLabs, which you pay directly.
 
 ## Several keys
 

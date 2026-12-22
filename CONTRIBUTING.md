@@ -29,9 +29,9 @@ python scripts/check_env_example.py
 python tests/run.py
 ```
 
-To judge a change to how clips are picked, see `scripts/eval_clips.py` in [README.md](README.md).
+To judge a change to how clips are picked, see [Judging clip picking](docs/development.md#judging-clip-picking).
 
-For details about data, environment settings, architecture and migrations, see [README.md](README.md), [docs/architecture.md](docs/architecture.md), and [docs/upgrading.md](docs/upgrading.md).
+For details about data, environment settings, architecture and migrations, see [docs/development.md](docs/development.md), [docs/architecture.md](docs/architecture.md), and [docs/upgrading.md](docs/upgrading.md).
 
 ## Make and check a change
 
