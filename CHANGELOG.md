@@ -2,6 +2,16 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.0.3 - 2026-12-22
+
+### Added
+
+- **Connected assistants.** Settings now shows whether Claude Code and Codex are connected, with a switch for each one to connect or disconnect it.
+
+### Fixed
+
+- **Connecting Claude Code from the Claude desktop app.** If Claude Code only comes with the Claude app (so there is no `claude` command in a terminal), RONB Clips now finds that copy and the Connect switch works. The settings page also explains the "command not found" message.
+
 ## 1.0.2 - 2026-12-18
 
 ### Added
