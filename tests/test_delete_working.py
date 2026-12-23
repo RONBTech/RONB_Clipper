@@ -197,7 +197,7 @@ with ctx.as_user(owner.id):
 
     k = jobs.add_clip(j["id"], 1, 6)
     check("a deleted clip's number is not used again", k["id"], "clip05")
-    check("the new clip is made", until(lambda: k["status"] == "done"))
+    check("the new clip is made, and offered for posting", until(lambda: k["status"] == "done" and k["id"] in made))
 
     # ---- making one clip again, deleted meanwhile
     slow["on"], made[:] = True, []
