@@ -267,9 +267,9 @@ WORK.mkdir()
 with (
     patch.object(render.config, "FONTS_DIR", FONT_DIR),
     patch.object(render, "encoders", return_value=[("x264", ["-c:v", "libx264"])]),
-    patch.object(render, "subprocess", create=True),
+    patch.object(render.halt, "subprocess", create=True),
     patch.object(render, "_same_disk", return_value=False),
-    patch.object(render.subprocess, "run", good_ffmpeg),
+    patch.object(render.halt.subprocess, "run", good_ffmpeg),
     patch.object(render, "run", good_cover),
 ):
     render._render_in(WORK, src, out, "direct", 0.0, 2.0, "crop", 1080, ass_text)

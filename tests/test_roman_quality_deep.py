@@ -181,18 +181,18 @@ def fake_motion(out=FFMPEG_OUT, error=None):
     return run
 
 
-with patch.object(quality.subprocess, "run", fake_motion()):
+with patch.object(quality.halt.subprocess, "run", fake_motion()):
     check("the motion map buckets frames by time", quality.motion_map("x", bucket=1.0), [(0.0, 1.0), (1.0, 3.0), (2.0, 6.0)])
     check("a bigger bucket joins the measurements", quality.motion_map("x", bucket=3.0), [(0.0, (1.0 + 2.0 + 4.0 + 6.0) / 4)])
 
 one = "frame:0 pts_time:1.0\nlavfi.signalstats.YAVG=3.0\n"
-with patch.object(quality.subprocess, "run", fake_motion(one)):
+with patch.object(quality.halt.subprocess, "run", fake_motion(one)):
     check("a single measurement is not dropped as the first frame", quality.motion_map("x"), [(0.0, 3.0)])
-with patch.object(quality.subprocess, "run", fake_motion("frame:1 pts_time:1.0\n")):
+with patch.object(quality.halt.subprocess, "run", fake_motion("frame:1 pts_time:1.0\n")):
     check("no luma measurements give no map", quality.motion_map("x"), [])
-with patch.object(quality.subprocess, "run", fake_motion(error=OSError("no ffmpeg"))):
+with patch.object(quality.halt.subprocess, "run", fake_motion(error=OSError("no ffmpeg"))):
     check("no ffmpeg gives no map", quality.motion_map("x"), [])
-with patch.object(quality.subprocess, "run", side_effect=fake_motion()) as motion_run:
+with patch.object(quality.halt.subprocess, "run", side_effect=fake_motion()) as motion_run:
     quality.motion_map("the video.mp4")
     check(
         "ffmpeg reads the whole video quietly",

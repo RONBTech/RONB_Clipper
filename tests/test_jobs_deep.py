@@ -531,7 +531,7 @@ with ctx.as_user(UID):
     url_audio = DATA / "url_audio.m4a"
     url_audio.write_bytes(b"audio")
 
-    def fake_download(url, d, height=720):
+    def fake_download(url, d, height=720, on_progress=None):
         p = Path(d) / "source.mp4"
         p.write_bytes(b"video")
         return p

@@ -2,6 +2,7 @@
 was deleted is shown or posted. Uses the real worker and real ffmpeg, with its own empty data folder."""
 
 import atexit
+import http.server
 import json
 import os
 import shutil
@@ -76,6 +77,50 @@ with halt.watching(lambda: False):
     except subprocess.TimeoutExpired:
         late = True
     check("and still has its own time limit", late)
+
+
+# ---- a download ends too (yt-dlp carries on after many kinds of error, and must not after this one)
+class Drip(http.server.BaseHTTPRequestHandler):
+    """A video file that arrives slowly: ten seconds for the whole of it."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", "2000000")
+        self.end_headers()
+        try:
+            for _ in range(100):
+                self.wfile.write(b"x" * 20000)
+                time.sleep(0.1)
+        except OSError:
+            pass
+
+    do_HEAD = do_GET
+
+    def log_message(self, *_a):
+        pass
+
+
+site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+threading.Thread(target=site.serve_forever, daemon=True).start()
+parts, folder = [], Path(tempfile.mkdtemp(prefix="dl", dir=os.environ["RONBCLIPS_DATA"]))
+
+
+def unwanted_soon(part):
+    parts.append(part)
+    if len(parts) > 2:
+        raise halt.Stopped
+
+
+t0 = time.time()
+try:
+    with jobs.media._ydl({"outtmpl": str(folder / "source.%(ext)s"), "progress_hooks": [lambda d: unwanted_soon(d["status"])]}) as ydl:
+        ydl.download([f"http://127.0.0.1:{site.server_port}/film.mp4"])
+    ended = "it was downloaded to the end"
+except halt.Stopped:
+    ended = "stopped"
+check("a download is ended when it is no longer wanted", (ended, time.time() - t0 < 8), ("stopped", True))
+site.shutdown()
 
 # ---- a real video, and clips whose making takes a while
 film = Path(os.environ["RONBCLIPS_DATA"]) / "film.mp4"

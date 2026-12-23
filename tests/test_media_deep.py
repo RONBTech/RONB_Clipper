@@ -141,7 +141,7 @@ fake_subprocess = SimpleNamespace(
     TimeoutExpired=subprocess.TimeoutExpired,
     CREATE_NO_WINDOW=getattr(subprocess, "CREATE_NO_WINDOW", 0),
 )
-with patch(media, "subprocess", fake_subprocess):
+with patch(media, "subprocess", fake_subprocess), patch(media.halt, "subprocess", fake_subprocess):
     check("run returns the output of a successful command", media.run(["ffprobe", "a"]), "hello")
     check(
         "run hides the console window and sets a timeout",
