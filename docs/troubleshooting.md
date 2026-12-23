@@ -30,6 +30,13 @@ English and 20 in Nepali, and it needs about 3 GB of free memory. An NVIDIA card
 `python scripts/setup_gpu_speech.py`. If the card runs out of memory, RONB Clips carries on with the processor
 by itself. `RONBCLIPS_WHISPER_DEVICE=cpu` in `.env` keeps it off the card. See [languages.md](languages.md).
 
+## RONB Clips closes by itself, or the computer gets very slow
+
+That is usually full memory: the computer closes the program that uses the most. With less than 12 GB of memory, or while
+memory is nearly full, RONB Clips makes one clip at a time and gives the speech model's memory back in between. Close other
+big programs while clips are being made. `RONBCLIPS_LOW_MEMORY=1` in `.env` makes it always work this way, `0` never.
+"Captions use YouTube's words" in the notifications means there was no room for the speech model for that video.
+
 ## Codex or Claude Code cannot use RONB Clips
 
 - RONB Clips has to be open. Then look in **Settings, Codex & Claude Code**: it says whether an assistant has used it.

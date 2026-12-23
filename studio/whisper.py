@@ -1,8 +1,9 @@
 """The accurate speech to text, used for every video that is not live: English, Nepali, and any model people add themselves.
 
 These are Whisper models in the CTranslate2 format (a folder with model.bin, config.json and a vocabulary). One model
-is in memory at a time, one video is worked on at a time, and the memory is given back after a few quiet minutes: such
-a model needs about 3 GB while it works. It runs on an NVIDIA card when one is set up, and otherwise on the processor."""
+is in memory at a time, one video is worked on at a time, and the memory is given back after a few quiet minutes, or at
+once on a computer with little memory: such a model needs 2 to 3 GB while it works. It runs on an NVIDIA card when one
+is set up, and otherwise on the processor."""
 
 import ctypes.util
 import functools
@@ -15,11 +16,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, logs, transcribe
+from . import config, load, logs, transcribe
 
 SR = 16000
 WINDOW = 30  # seconds of sound the model hears at once
 IDLE_SECONDS = 180  # how long a model nobody is using stays in memory
+IDLE_SECONDS_LOW = 2  # the same on a computer with little memory: loading it again takes a few seconds
+ROOM_GB = 2.5  # free memory to wait for before the model is loaded
+ROOM_WAIT = float(config.env("RONBCLIPS_MEMORY_WAIT", "60"))  # seconds to wait for that
 # How many pieces of sound a graphics card listens to at once. Two fit on a 4 GB card while clips are being made on it
 # too; four did not. It goes down by itself on a card with less memory. A processor does one at a time.
 BATCH = max(1, int(config.env("RONBCLIPS_WHISPER_BATCH") or 2))
@@ -230,17 +234,40 @@ def _load(folder: Path):
     return model
 
 
+class NoRoom(RuntimeError):
+    """Too little free memory for the model, for work that can be done another way."""
+
+
 def unload():
     """Give the memory back."""
     with _use:
         _loaded.update(path=None, model=None, vocabulary=None)
+        load.give_back()
+
+
+def _unload_if_idle():
+    """What the timer does. When the model is at work again it is left alone: that work sets a new timer when it ends."""
+    if _use.acquire(blocking=False):
+        try:
+            unload()
+        finally:
+            _use.release()
+
+
+def _make_room(folder: Path, optional: bool):
+    """Before the model is loaded: wait a moment for enough free memory. Work that has to be done goes on without it."""
+    if (_loaded["model"] is not None and _loaded["path"] == str(folder)) or device() == "cuda":
+        return
+    load.big_blocks_apart()
+    if not load.wait_for_room(ROOM_GB, ROOM_WAIT) and optional:
+        raise NoRoom("There is not enough free memory for the speech model.")
 
 
 def _idle_again():
     global _idle
     if _idle:
         _idle.cancel()
-    _idle = threading.Timer(IDLE_SECONDS, unload)
+    _idle = threading.Timer(IDLE_SECONDS_LOW if load.low_memory() else IDLE_SECONDS, _unload_if_idle)
     _idle.daemon = True
     _idle.start()
 
@@ -390,14 +417,16 @@ def _stretches(audio: np.ndarray, count: int) -> list:
     )
 
 
-def transcribe_with(folder: Path, lang: str, audio: np.ndarray, on_progress=None) -> list:
-    """[{'w': word, 's': start, 'e': end}, ...] for the whole audio (16 kHz whole numbers), like transcribe.transcribe."""
+def transcribe_with(folder: Path, lang: str, audio: np.ndarray, on_progress=None, optional=False) -> list:
+    """[{'w': word, 's': start, 'e': end}, ...] for the whole audio (16 kHz whole numbers), like transcribe.transcribe.
+    With optional=True it raises NoRoom, rather than going on, when there is too little free memory."""
     if not len(audio):
         return []
     loud = _loudness(audio.astype(np.float32) / 32768.0)
     speech = loud[loud > 0.003]
     quiet = max(0.004, float(np.percentile(speech, 60)) * 0.35) if len(speech) else 0.004
     with _use:
+        _make_room(folder, optional)
         _load(folder)
         stretches = _stretches(audio, _loaded["batch"])
         busy, told = list(stretches), 0.0
@@ -422,6 +451,7 @@ def which_language(folder: Path, audio: np.ndarray, among: tuple) -> str:
     """Which of these languages is spoken, judged from three places in the sound."""
     scores = dict.fromkeys(among, 0.0)
     with _use:
+        _make_room(folder, False)
         model = _load(folder)
         if not model.is_multilingual:
             return among[0]

@@ -234,10 +234,10 @@ check("a video in a language that was removed is explained", "removed" in refuse
 check("only English and Nepali are left", [c["id"] for c in speech.choices()], ["en", "ne", "auto"])
 
 # ---- which model writes what
-told, heard = [], []
+told, heard, may_give_up = [], [], []
 whisper_write, speech.whisper.transcribe_with = (
     speech.whisper.transcribe_with,
-    lambda folder, lang, audio, p=None: heard.append((folder.name, lang)) or [],
+    lambda folder, lang, audio, p=None, optional=False: (may_give_up.append(optional), heard.append((folder.name, lang))) and [],
 )
 fast, speech.transcribe.transcribe = speech.transcribe.transcribe, lambda audio, p=None: heard.append(("fast", "en")) or []
 ready, speech.transcribe.model_ready = speech.transcribe.model_ready, lambda: True
@@ -268,6 +268,7 @@ check("English videos use it", wrote(speech.writer("en")), (name, "en"))
 check("Nepali videos use it", wrote(speech.writer("ne")), (name, "ne"))
 check("so do clips found with YouTube's own words", wrote(speech.writer_again("en", "en-US")), (name, "en"))
 check("in the language YouTube says", wrote(speech.writer_again("auto", "ne")), (name, "ne"))
+check("only that work may give up when memory is full", may_give_up[-4:], [False, False, True, True])
 check("a language with no model keeps YouTube's words", speech.writer_again("en", "fr"), None)
 speech.transcribe.REMOTE = "http://10.0.0.2:9000"
 check("a speech machine somebody set up still does English", wrote(speech.writer("en")), ("fast", "en"))

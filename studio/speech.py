@@ -234,8 +234,9 @@ def work_out(audio) -> str:
     return whisper.which_language(folder(_neptrans()), audio, ("en", "ne"))
 
 
-def writer(choice: str) -> Callable:
-    """The function that writes the transcript for this choice: (audio, on_progress) -> words."""
+def writer(choice: str, optional=False) -> Callable:
+    """The function that writes the transcript for this choice: (audio, on_progress) -> words. An optional one gives up
+    (whisper.NoRoom) when this computer has too little free memory for it."""
     if choice == ELEVEN:
         return eleven.Writer()
     if choice == "en" and (transcribe.REMOTE or not downloaded(_neptrans())):
@@ -244,7 +245,7 @@ def writer(choice: str) -> Callable:
     if not model:
         raise RuntimeError("The speech model for this language was removed. Choose another language and add the video again.")
     where, lang = folder(model), "en" if choice == "en" else model["lang"]
-    return lambda audio, on_progress=None: whisper.transcribe_with(where, lang, audio, on_progress)
+    return lambda audio, on_progress=None: whisper.transcribe_with(where, lang, audio, on_progress, optional)
 
 
 def writer_again(choice: str, lang: str) -> Callable | None:
@@ -252,8 +253,8 @@ def writer_again(choice: str, lang: str) -> Callable | None:
     lang = (lang or "").lower().split("-")[0]
     model = _find(choice)
     if model and model["lang"] == lang:
-        return writer(choice)
-    return writer(lang) if lang in ("en", "ne") else None
+        return writer(choice, optional=True)
+    return writer(lang, optional=True) if lang in ("en", "ne") else None
 
 
 # ---------------------------------------------------------------- downloading

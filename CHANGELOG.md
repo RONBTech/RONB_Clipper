@@ -2,6 +2,15 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.1.3 - 2026-12-23
+
+### Fixed
+
+- **RONB Clips being closed by the computer because memory was full.** On a computer with less than 12 GB of memory, or while memory is nearly full, clips are made one at a time, the transcript of a long video waits until the clips before it are made, and the memory of the speech model is given back as soon as it is not needed. Before, it stayed in use for minutes, and on Linux part of it was never given back.
+- **No room for the speech model.** The app waits up to a minute for free memory. If there is still too little, clips from YouTube are made with YouTube's own words, and a notification says so.
+- **Clips that said "Waiting its turn" while they were being worked on.** They now say "Making this clip" from the start, also while their captions are written.
+- **Clips left over after a restart start sooner.** YouTube is not asked for the transcript again, and the language is not worked out again.
+
 ## 1.1.2 - 2026-12-23
 
 ### Added

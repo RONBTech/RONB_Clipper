@@ -138,6 +138,8 @@ otherwise RONB Clips makes one up and returns it in `X-Request-Id`. Set `RONBCLI
   straight from memory.
 - RONB Clips measures its own processor, memory and disk every second. Extra videos and recordings start only
   while there is room, wait briefly when it is nearly full, and continue the moment it frees up.
+- With less than 12 GB of memory, or while less than 4 GB is free, heavy work takes turns (`load.turn`): one clip, or one part
+  of a transcript, at a time, and clips go first.
 - There are no limits on upload size, video length, recordings, creators or storage unless you set them in
   `.env`. Five videos can be sent at once. Request sizes are always capped, so junk can't fill the memory.
 

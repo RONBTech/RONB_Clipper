@@ -35,6 +35,7 @@ from . import (
     speech,
     transcribe,
     usage,
+    whisper,
 )
 from .fairqueue import FairQueue as _FairQueue
 from .models import Clip, Job
@@ -760,6 +761,24 @@ def _english_part(job, clip):
     return [w for w in en if clip["start"] - 0.5 <= w["s"] <= clip["end"] + 0.5]
 
 
+def _tell_no_room(job):
+    """Say once per video that its captions are YouTube's own, because this computer's memory was full."""
+    logs.emit("speech.no_room", "warning", msg="Too little free memory for the speech model; YouTube's words are used.")
+    try:
+        from . import notices
+
+        notices.add(
+            job.get("user"),
+            "clips",
+            "Captions use YouTube's words",
+            "There was too little free memory to write them more exactly. Close other big programs before you add the next video.",
+            "/videos",
+            ref=f"no-room:{job['id']}",
+        )
+    except Exception:  # noqa: BLE001 - the clip matters more than the notice
+        logs.emit("notice.failed", "warning", msg="A notice could not be added.", error=traceback.format_exc()[-500:])
+
+
 LONG_VIDEO = 40 * 60  # above this, fetch only the pieces that become clips
 PAD = 8  # seconds kept either side of a fetched piece, so clips can be re-trimmed
 
@@ -1038,15 +1057,17 @@ def _run_job(job):
 
     def make(clip, words_now):
         try:
-            with halt.watching(lambda: _unwanted(job, clip)):
+            with halt.watching(lambda: _unwanted(job, clip)), load.turn((job["id"], clip["id"]), CLIP_MINUTES * 60):
                 halt.check()
+                began[clip["id"]] = time.time()
+                clip["status"] = "rendering"  # from here on it is being worked on: its video and captions come first
+                save(job)
                 _make(clip, words_now)
         except halt.Stopped:
             drop_files(job, clip)
 
     def _make(clip, words_now):
         nonlocal audio
-        began[clip["id"]] = time.time()
         if src["type"] == "url" and (pieces or not whole_video()):
             _fetch_piece(job, clip, audio)
         if clip["status"] != "error" and clip.get("captions", True) and yt and (again := speech.writer_again(language, yt[1])):
@@ -1055,6 +1076,9 @@ def _run_job(job):
             a0, b0 = max(lo, int((clip["start"] - 1.5) * 16000)), min(hi, int((clip["end"] + 1.5) * 16000))
             try:
                 tw = [dict(w, s=round(w["s"] + a0 / 16000, 2), e=round(w["e"] + a0 / 16000, 2)) for w in again(np.asarray(audio[a0:b0]))]
+            except whisper.NoRoom:
+                tw = []
+                _tell_no_room(job)
             except Exception:  # noqa: BLE001 - the clip is still made, with YouTube's words
                 tw = []
             if len(tw) >= 3:
@@ -1070,7 +1094,10 @@ def _run_job(job):
     words, tokens, model = [], 0, None
     done_blocks = 0
     yt = None
-    if src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"]):
+    if chosen:  # after a restart, with only clips left to make: what was found out before still holds
+        if job.get("transcript_from") == "youtube":
+            yt = (read_words(job), job.get("lang") or "")
+    elif src["type"] == "url" and config.YT_TRANSCRIPT and media.is_youtube(src["url"]):
         try:
             yt = media.youtube_words(src["url"])
         except Exception:  # noqa: BLE001 - no transcript to borrow: ours is written as usual
@@ -1079,7 +1106,9 @@ def _run_job(job):
             yt = None
         job["transcript_from"] = "youtube" if yt else "own"
         job["lang"] = yt[1] if yt else ""  # the language spoken, when YouTube says (decides the captions)
-    if not yt:
+    if chosen:
+        write = transcribe.transcribe  # not used: there is nothing left to write
+    elif not yt:
         if language == "auto":
             _set(job, stage="Working out the language")
             language = speech.work_out(audio[lo:hi])
@@ -1118,7 +1147,15 @@ def _run_job(job):
                     last[0] = p
                     _set(job, progress=max(job["progress"], 0.14 + 0.78 * ((a_ - lo) + p * (b_ - a_)) / max(1, hi - lo)))
 
-            heard[i] = ahead.submit(ctx.bind(write), audio[a_:b_], tp)
+            heard[i] = ahead.submit(ctx.bind(listen), i, audio[a_:b_], tp)
+
+    here = language != speech.ELEVEN and not (language == "en" and transcribe.REMOTE)  # the model runs on this computer
+
+    def listen(i, sound, tell):
+        if not here:
+            return write(sound, tell)
+        with halt.watching(lambda: job["id"] in _gone), load.turn((job["id"], f"part {i}"), after_clips=True):
+            return write(sound, tell)
 
     for bi, (a, b) in enumerate(blocks):
         if bi < done_blocks:
@@ -1132,7 +1169,8 @@ def _run_job(job):
             _set(job, stage="Writing the transcript" + where)
             now_on[0] = bi
             hear(bi)
-            hear(bi + 1)
+            if not (here and load.low_memory()):  # with little memory the clips of this part are made first
+                hear(bi + 1)
             bw = heard.pop(bi).result()
             if (spoken := speech.heard(write, language)) and spoken != "en":
                 job["lang"] = spoken  # ElevenLabs works the language out as it listens; it decides how captions are written
@@ -1254,13 +1292,14 @@ def _worker(quick_only=False):
                 words = []
                 if clip.get("captions", True):
                     words = read_words(job)
-                render_one(job, clip, words)
+                with halt.watching(lambda job=job, clip=clip: _unwanted(job, clip)), load.turn((a, cid), CLIP_MINUTES * 60):
+                    render_one(job, clip, words)
             logs.emit("job.finished", msg="Finished working.", job_id=a, kind=kind, clip_id=cid or "")
         except halt.Stopped:
-            logs.emit("job.removed", msg="Stopped: the video was deleted.", job_id=a, kind=kind, clip_id=cid or "")
+            logs.emit("job.removed", msg="Stopped: it was deleted.", job_id=a, kind=kind, clip_id=cid or "")
         except Exception as e:  # noqa: BLE001
             if a in _gone:  # its folder went away under it
-                logs.emit("job.removed", msg="Stopped: the video was deleted.", job_id=a, kind=kind, clip_id=cid or "")
+                logs.emit("job.removed", msg="Stopped: it was deleted.", job_id=a, kind=kind, clip_id=cid or "")
                 continue
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             logs.emit("job.failed", "error", msg="Work failed.", job_id=a, kind=kind, error=safe.friendly(e)[:200])

@@ -137,6 +137,7 @@ def main() -> int:
             ("chunked and direct uploads", ["tests/test_uploads.py"]),
             ("clip and video deletion", ["tests/test_delete.py"]),
             ("deleting what is still being made", ["tests/test_delete_working.py"]),
+            ("computers with little memory", ["tests/test_memory.py"]),
             ("every API route answers", ["tests/test_routes.py"]),
             ("AI services", ["tests/test_ai.py"]),
             ("AI retry delays and fallbacks", ["tests/test_retry.py"]),
