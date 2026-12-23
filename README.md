@@ -61,13 +61,13 @@ Trim, split, change speed, and add text, shapes, transitions and keyframes. Or t
 | **Windows** | The one ending in `Windows-x64.exe` | [Latest release](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 | **Ubuntu, Pop!_OS, Debian, Mint** | The one ending in `Linux-x86_64.deb` | [Latest release](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 | **Any other Linux** | The one ending in `Linux-x86_64.AppImage` | [Latest release](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
-| **Mac** (Apple silicon) | `macOS-arm64.dmg`, version 1.0.3 for now | [Version 1.0.3](https://github.com/RONBTech/RONB_Clipper/releases/tag/v1.0.3) |
+| **Mac** | The one ending in `macOS-arm64.dmg` | [Latest release](https://github.com/RONBTech/RONB_Clipper/releases/latest) |
 
 The Mac app is made separately, so it can arrive a little after the others.
 
 **Your computer will warn you the first time.** The app is free and isn't signed with a paid certificate. On Windows, click **More info**, then **Run anyway**. On a Mac, follow [these four steps](docs/desktop.md#installing-it).
 
-**Then add your AI.** Open **Settings, AI**, choose a service, paste your key and press **Save and test**. Your first video also downloads the speech model, once (about 1.6 GB).
+**Then choose your AI.** Open **Settings, AI**. If you have Claude Code or Codex, press **Use this**: no key needed. Or add a key from another service and press **Save and test**. Your first video also downloads the speech model, once (about 1.6 GB).
 
 <br>
 
