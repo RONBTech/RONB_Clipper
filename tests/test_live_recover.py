@@ -138,6 +138,10 @@ try:
         check("the interrupted clip really rendered", status, "done")
         if status == "error":
             print("    clip error: " + str(saved["clips"][0].get("error")))
+        # the tidying is its own step, right after the clip: give it a moment
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and ("recover" in jobs.get(job["id"]) or any(buf.iterdir())):
+            time.sleep(0.05)
         check("recovery clears the recover flag", "recover" not in jobs.get(job["id"]), True)
         check("recovery removes the buffer afterwards", not any(buf.iterdir()), True)
 
