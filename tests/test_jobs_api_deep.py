@@ -37,7 +37,6 @@ from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from studio import (  # noqa: E402
-    account,
     api_common,
     auth,
     brain,
@@ -262,7 +261,7 @@ check("a missing clip cannot be rewritten", c.post(f"/api/jobs/{render_job['id']
 # ------------------------------------------------------------------ deleting jobs and clips
 check("a missing job cannot be deleted", c.delete("/api/jobs/nosuchjob", headers=ORIGIN).status_code, 404)
 running_job = make_job(status="running", clips=[clip()])
-check("a running job cannot be deleted", c.delete("/api/jobs/" + running_job["id"], headers=ORIGIN).status_code, 409)
+check("a running job can be deleted", c.delete("/api/jobs/" + running_job["id"], headers=ORIGIN).status_code, 200)
 check("a job still waiting in line is taken off it", c.delete("/api/jobs/" + queued_job["id"], headers=ORIGIN).status_code, 200)
 check("and it is gone", c.delete("/api/jobs/" + queued_job["id"], headers=ORIGIN).status_code, 404)
 with patch("studio.live.SESSIONS", {NEW_JOB: object()}):
@@ -272,9 +271,6 @@ check("the deleted job is gone", get_job(render_job["id"]), None)
 
 check("deleting a clip from a missing job is a 404", c.delete("/api/jobs/nosuchjob/clips/clip01", headers=ORIGIN).status_code, 404)
 check("deleting a clip that is not there is a 404", c.delete(f"/api/jobs/{j_done['id']}/clips/noclyp", headers=ORIGIN).status_code, 404)
-with patch("studio.job_api.account.delete_clip", side_effect=account.Busy("still rendering")):
-    r = c.delete(f"/api/jobs/{j_done['id']}/clips/clip01", headers=ORIGIN)
-    check("a busy clip is a 409", (r.status_code, "still rendering" in r.json().get("detail", "")), (409, True))
 check("a finished clip can be deleted", c.delete(f"/api/jobs/{j_done['id']}/clips/clip01", headers=ORIGIN).status_code, 200)
 check("the clip is gone from the job", [x["id"] for x in get_job(j_done["id"])["clips"]], [])
 check("the clip's file is gone", (Path(j_done["dir"]) / "clips" / "clip01.mp4").exists(), False)

@@ -1,7 +1,8 @@
 """Deleting things for good: one clip, a creator with everything under it, or a whole account.
 
 Nothing here can be undone, so every caller asks the person first. Work in progress is never pulled out from under
-itself: a video still being made, or a stream still being recorded, has to finish or be stopped first."""
+itself: a video or a clip that is deleted while it is being made is stopped first (see jobs.delete and halt.py), and a
+stream still being recorded has to be stopped by the person."""
 
 import shutil
 import time
@@ -21,41 +22,20 @@ def _busy(job) -> bool:
 
 # ---------------------------------------------------------------- clips and videos
 def delete_clip(jid: str, cid: str) -> bool:
-    """Remove one clip and its files. The video and its other clips stay."""
+    """Remove one clip and its files, also when it is waiting or being made. The video and its other clips stay."""
     job = jobs.get(jid)
     if not job:
         return False
     clip = next((c for c in job["clips"] if c["id"] == cid), None)
     if not clip:
         return False
-    if clip.get("status") in ("queued", "rendering"):
-        raise Busy("This clip is still being made. Wait for it to finish first.")
-    job["clips"] = [c for c in job["clips"] if c["id"] != cid]
-    jobs.save(job)
-    d = Path(job["dir"])
-    for name in (clip.get("file"), clip.get("cover")):
-        if name:
-            (d / "clips" / Path(str(name)).name).unlink(missing_ok=True)
-    for stem in {cid, Path(str(clip.get("file") or cid)).stem}:  # the captions and the notes kept beside the clip
-        for ext in ("ass", "json"):
-            (d / "clips" / f"{stem}.{ext}").unlink(missing_ok=True)
-    for still in (d / "clips").glob(f"{cid}.still*.jpg"):  # the picture the edit screen shows
-        still.unlink(missing_ok=True)
-    src = clip.get("src")
-    if src:  # the piece of video fetched or recorded just for this clip
-        p = Path(src)
-        try:
-            mine = p.resolve().parent in ((d / "clips").resolve(), d.resolve()) and p.name.startswith(f"{cid}.src")
-        except OSError:
-            mine = False
-        if mine:  # never the whole video's own file
-            p.unlink(missing_ok=True)
+    jobs.remove_clip(job, clip)
     ctx.bump()
     return True
 
 
 def delete_many(job_ids: list, clip_ids: list) -> dict:
-    """Delete several videos and clips in one go. What is still being worked on is left alone and counted."""
+    """Delete several videos and clips in one go. A video still being worked on is left alone and counted."""
     out = {"videos": 0, "clips": 0, "skipped": 0}
     whole = set()
     for jid in dict.fromkeys(job_ids):
@@ -71,10 +51,7 @@ def delete_many(job_ids: list, clip_ids: list) -> dict:
     for jid, cid in dict.fromkeys(clip_ids):
         if jid in whole:
             continue
-        try:
-            out["clips"] += bool(delete_clip(jid, cid))
-        except Busy:
-            out["skipped"] += 1
+        out["clips"] += bool(delete_clip(jid, cid))
     return out
 
 

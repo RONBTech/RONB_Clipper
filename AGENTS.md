@@ -44,6 +44,7 @@ are there, and only then offer to delete the old folder. Never delete anything w
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
 | `studio/usage.py` | The record of AI calls and tokens shown on the AI usage page |
 | `studio/jobs.py` | The video pipeline |
+| `studio/halt.py` | Stopping work nobody wants any more: a clip or video deleted while it is being made. Long programs a clip needs are run with `halt.run` |
 | `studio/fairqueue.py` | Whose video is worked on next (each person has their own line, and the lines take turns) |
 | `studio/live.py` | Live recording and clipping: the `Session`, the recordings now running and the watcher |
 | `studio/livebase.py`, `livechat.py`, `liverecord.py`, `liverender.py`, `livejudge.py` | The parts a `Session` is built from, each adding to the one before: state, chat, recording the buffer, making clips, judging moments |

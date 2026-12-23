@@ -23,6 +23,7 @@ from . import (
     ctx,
     facecam,
     games,
+    halt,
     hashtags,
     load,
     logs,
@@ -48,7 +49,8 @@ _workers: list[threading.Thread] = []  # kept so shutdown can wait for work alre
 _jobs: dict = {}
 _by_user: dict = {}  # user -> {job id: job}: listing one person's videos never scans everyone's
 _lock = threading.RLock()
-_started: set = set()  # videos the worker has taken off the line; one that is waiting can still be removed
+_gone: set = set()  # videos deleted in this run of the app: work on them stops, and nothing is saved for them again
+_pools: dict = {}  # video id -> the helpers working on it, so their last files can be cleared after it is deleted
 on_clip_ready: list = []  # callbacks (job, clip), run once when a clip first finishes
 
 # What the page needs to hear about, so it is not sent every video again on every check.
@@ -120,7 +122,7 @@ def job_dir(jid: str) -> Path:
     return Path(_jobs[jid]["dir"])
 
 
-HIDDEN = ("dir", "user", "source_path", "recover")
+HIDDEN = ("dir", "user", "source_path", "recover", "last_number")
 
 
 def public(job: Job) -> dict:
@@ -150,6 +152,8 @@ def public(job: Job) -> dict:
 def save(job: Job):
     """Write the job to its file, and note that this user has something new to hear about. The file is written
     without holding the lock everyone else needs, so a page asking for the list never waits on a disk."""
+    if job["id"] in _gone:
+        return
     user = job.get("user")
     ctx.bump(user)
     with _lock:
@@ -164,6 +168,8 @@ def save(job: Job):
     with _writing_lock:
         mine = _writing.setdefault(job["id"], threading.Lock())
     with mine:
+        if job["id"] in _gone:  # deleted while this waited for its turn
+            return
         tmp = d / "job.json.tmp"
         tmp.write_text(text, encoding="utf-8")
         tmp.replace(d / "job.json")
@@ -196,7 +202,56 @@ def write_words(job, words):
     tmp.replace(d / "words.json")
 
 
+def _unwanted(job, clip=None) -> bool:
+    """Whether the person has deleted this video, or this clip of it, while it was being worked on."""
+    return job["id"] in _gone or bool(clip is not None and clip.get("removed"))
+
+
+def last_number(job) -> int:
+    """The highest clip number this video has ever had. A deleted clip's number is never given out again: its files
+    may still be on their way out."""
+    used = [int(m.group(1)) for c in job["clips"] if (m := re.fullmatch(r"clip(\d+)", str(c["id"])))]
+    return max([int(job.get("last_number") or 0), *used])
+
+
+def drop_files(job, clip):
+    """Remove one clip's files. One that is held open by a program still ending (Windows) is left for the next try."""
+    d, cid = Path(job["dir"]) / "clips", clip["id"]
+    files = [d / Path(str(clip[k])).name for k in ("file", "cover") if clip.get(k)]
+    for stem in {cid, Path(str(clip.get("file") or cid)).stem}:  # the captions and the notes kept beside the clip
+        files += [d / f"{stem}.{ext}" for ext in ("ass", "json")]
+    files += d.glob(f"{cid}.still*.jpg")  # the picture the edit screen shows
+    if clip.get("removed"):  # it was still being made: whatever was written so far
+        files += [d / f"{cid}.{ext}" for ext in ("mp4", "jpg", "wav", "txt")] + list(d.glob(f"{cid}.src*"))
+    src = clip.get("src")
+    if src:  # the piece of video fetched or recorded just for this clip
+        p = Path(src)
+        try:
+            if p.resolve().parent in (d.resolve(), d.parent.resolve()) and p.name.startswith(f"{cid}.src"):
+                files.append(p)  # never the whole video's own file
+        except OSError:
+            pass
+    for f in files:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def remove_clip(job, clip):
+    """Take a clip out of its video, whatever state it is in. If it is being made, that work stops by itself."""
+    with _lock:
+        if clip.get("status") in ("queued", "rendering"):
+            clip["removed"] = True
+        job["last_number"] = last_number(job)
+        job["clips"] = [c for c in job["clips"] if c["id"] != clip["id"]]
+    save(job)
+    drop_files(job, clip)
+
+
 def _set(job, **kw):
+    if job["id"] in _gone:
+        raise halt.Stopped  # deleted: this is how the work on it finds out
     with _lock:
         job.update(kw)
     visual_only = set(kw) <= {"progress", "stage", "word_count"}
@@ -412,20 +467,12 @@ def _live_worker():
                 _live_pending = max(0, _live_pending - 1)
 
 
-def remove_waiting(jid) -> bool:
-    """Take a video off the line before the worker has picked it up. False when it already started (or is gone)."""
-    with _lock:
-        job = _jobs.get(jid)
-        if not job or job["status"] != "queued" or jid in _started:
-            return False
-        delete(jid)  # inside the lock, so the worker cannot take it between the check and the removal
-    return True
-
-
 def delete(jid):
+    """Remove a video and everything made from it. If it is being worked on, that work stops within a moment."""
     with _lock:
         job = _jobs.pop(jid, None)
         if job:
+            _gone.add(jid)
             _by_user.get(job["user"], {}).pop(jid, None)
             _changes.get(job["user"], {}).pop(jid, None)
             _struct[job["user"]] = _struct.get(job["user"], 0) + 1  # gone: the page needs the whole list again
@@ -500,7 +547,7 @@ def add_clip(jid: str, start, end, **details) -> Clip:
     o = job["options"]
     look = clean_options({k: details[k] for k in ("style", "layout", "frame", "captions") if details.get(k) is not None})
     with _lock:
-        n = max([int(m.group(1)) for c in job["clips"] if (m := re.fullmatch(r"clip(\d+)", c["id"]))], default=0) + 1
+        n = last_number(job) + 1
         clip = Clip.model_validate(
             {
                 "id": f"clip{n:02d}",
@@ -593,8 +640,19 @@ def _near(clip, word) -> bool:
 
 
 def render_one(job, clip, words):
+    """Make one clip. If the person deletes it meanwhile, the work stops and its files go."""
+    try:
+        with halt.watching(lambda: _unwanted(job, clip)):
+            _render_one(job, clip, words)
+    except halt.Stopped:
+        drop_files(job, clip)
+
+
+def _render_one(job, clip, words):
     d = Path(job["dir"])
-    clip["status"] = "rendering"
+    with _lock:
+        halt.check()
+        clip["status"] = "rendering"
     save(job)
     try:
         if not clip.get("src") and not job.get("source_path"):
@@ -610,9 +668,11 @@ def render_one(job, clip, words):
         if clip.get("layout") == "speaker":  # when words are being said, which the framing needs with captions off too
             local["speech"] = [(w["s"] - off - local["start"], w["e"] - off - local["start"]) for w in words if _near(clip, w)]
         out = render.render_clip(src, d / "clips", clip["id"], local, near, job["width"], job["height"])
-        clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         post = {k: clip[k] for k in ("title", "description", "hashtags", "hook", "start", "end", "score")}
         (d / "clips" / f"{clip['id']}.json").write_text(json.dumps(post, indent=1), encoding="utf-8")
+        with _lock:
+            halt.check()  # deleted while its last files were written: never shown, and never posted
+            clip.update(out, status="done", version=clip.get("version", 0) + 1, error=None)
         if clip["version"] == 1:
             clip.setdefault("made_at", time.time())
             creators.log(job["creator"], f"Clip ready (score {clip['score']}): {clip['title'] or clip['hook']}")
@@ -623,6 +683,7 @@ def render_one(job, clip, words):
                 except Exception:  # noqa: BLE001
                     traceback.print_exc()
     except Exception as e:  # noqa: BLE001
+        halt.check()  # its folder went away because it was deleted: not a failure
         clip.update(status="error", error=safe.friendly(e, 400))
         creators.log(job["creator"], f"Clip failed: {safe.friendly(e, 200)}")
     save(job)
@@ -660,8 +721,11 @@ def _wait_for_clips(job, futures, began, workers):
     left, given_up = list(futures), 0
     late = "This clip took too long and was stopped. Open it and press Save and re-make to try again."
     while left:
+        halt.check()
         still = []
         for f, clip in left:
+            if clip.get("removed"):
+                continue  # deleted by the person: not waited for
             if f.done():
                 f.result()
                 continue
@@ -832,6 +896,7 @@ def _drop_static_clips(found, shift, statics, notes):
 def _finish_job(job, model, tokens, notes, t0):
     """Mark the video done, tell the person, and write the line in the creator's history."""
     clips = job["clips"]
+    emptied = not clips and last_number(job) > 0  # there were clips, and the person deleted them
     job["ai"] = {
         "model": model,
         "tokens": tokens,
@@ -843,10 +908,12 @@ def _finish_job(job, model, tokens, notes, t0):
         "The transcript is ready. Ask Codex or Claude Code for clips."
         if by_hand
         else "Done"
-        if clips
+        if clips or emptied
         else "Done, but nothing clip-worthy was found"
     )
     _set(job, status="done", stage=stage, progress=1.0, took=round(time.time() - t0))
+    if emptied:
+        return
     try:
         from . import notices
 
@@ -883,12 +950,19 @@ def _run_job(job):
     if resuming:  # after a restart: keep the transcript parts, clips and AI answers already made, and carry on
         _set(job, status="running", stage="Picking up where it stopped", error=None)
     else:
-        _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0)
+        _set(job, status="running", stage="Getting the audio", progress=0.03, error=None, clips=[], ai={}, done_blocks=0, last_number=0)
     by_hand = o.get("pick") == "me"  # only the transcript is wanted now
     language = speech.pick(o.get("language"))
     speech.get_ready(language, lambda text: _set(job, stage=text))
     _set(job, stage="Getting the audio")
     fetch = ThreadPoolExecutor(1)
+    pools = _pools.setdefault(job["id"], [])
+    pools.append(fetch)
+
+    def wanted(_part=0.0):
+        if _unwanted(job):
+            raise halt.Stopped
+
     video = None
     if src["type"] == "url":
         meta = media.info(src["url"])
@@ -900,7 +974,7 @@ def _run_job(job):
         span = (o["range_end"] or meta["duration"]) - (o["range_start"] or 0)
         pieces = span > LONG_VIDEO or meta["duration"] <= 0
         if not pieces:  # shorter video: fetch all of it in the background while the audio is worked on
-            video = fetch.submit(media.download, src["url"], d, int(o["quality"]))
+            video = fetch.submit(media.download, src["url"], d, int(o["quality"]), wanted)
         audio_file = media.download_audio(src["url"], d, lambda p: _set(job, progress=0.03 + 0.1 * p))
     else:
         pieces, audio_file = False, Path(src["path"])
@@ -935,7 +1009,7 @@ def _run_job(job):
                 except Exception as e:  # noqa: BLE001 - sites sometimes refuse a download
                     notes.append(f"Video download refused once ({str(e)[-80:]}), retrying")
                     try:
-                        path = media.download(src["url"], d, int(o["quality"]))
+                        path = media.download(src["url"], d, int(o["quality"]), wanted)
                     except Exception as e2:  # noqa: BLE001
                         notes.append(f"Whole-video download failed ({str(e2)[-80:]}), fetching clip parts instead")
                 if path:
@@ -944,11 +1018,15 @@ def _run_job(job):
                 vstate["path"] = path
             return vstate["path"]
 
+    step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
+    blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
     # The ad breaks and static screens of the whole video, found once, from the file when it is here already (an
     # uploaded video, or one downloaded before a restart). A video fetched in pieces has no whole file, and for a
-    # video still downloading this would stall the transcript: those clips are made without the map.
+    # video still downloading this would stall the transcript: those clips are made without the map. After a restart
+    # with every moment chosen already it is not needed: it takes minutes, and the clips would wait for it.
     statics = []
-    if config.SKIP_STATIC and job.get("source_path") and Path(job["source_path"]).exists():
+    chosen = resuming and int(job.get("done_blocks") or 0) >= len(blocks) and bool(read_words(job))
+    if config.SKIP_STATIC and not chosen and job.get("source_path") and Path(job["source_path"]).exists():
         try:
             statics = quality.static_ranges(job["source_path"])
         except Exception:  # noqa: BLE001 - no static map is not a failure
@@ -959,6 +1037,14 @@ def _run_job(job):
     began = {}  # clip id -> when work on it started
 
     def make(clip, words_now):
+        try:
+            with halt.watching(lambda: _unwanted(job, clip)):
+                halt.check()
+                _make(clip, words_now)
+        except halt.Stopped:
+            drop_files(job, clip)
+
+    def _make(clip, words_now):
         nonlocal audio
         began[clip["id"]] = time.time()
         if src["type"] == "url" and (pieces or not whole_video()):
@@ -979,9 +1065,8 @@ def _run_job(job):
 
     cpus = os.cpu_count() or 4
     renders = ThreadPoolExecutor(2 if cpus < 8 else min(6, cpus // 6))  # more clips made at once on a bigger machine
+    pools.append(renders)
     futures = []
-    step = BLOCK * 16000 if span > PROGRESSIVE_FROM else hi - lo
-    blocks = [(x, min(hi, x + step)) for x in range(lo, hi, step)] or [(lo, hi)]
     words, tokens, model = [], 0, None
     done_blocks = 0
     yt = None
@@ -1018,6 +1103,7 @@ def _run_job(job):
     # The transcript of the next part is written while the AI is still reading this one (the AI is a wait on the
     # network, the transcript is work on this machine), so neither waits for the other.
     ahead = ThreadPoolExecutor(2, thread_name_prefix="ahead")
+    pools.append(ahead)
     heard, now_on = {}, [done_blocks]
 
     def hear(i):
@@ -1027,6 +1113,7 @@ def _run_job(job):
             last = [0.0]
 
             def tp(p, i=i, a_=a_, b_=b_):
+                wanted()
                 if now_on[0] == i and p - last[0] > 0.05:  # only the part being shown moves the bar
                     last[0] = p
                     _set(job, progress=max(job["progress"], 0.14 + 0.78 * ((a_ - lo) + p * (b_ - a_)) / max(1, hi - lo)))
@@ -1058,7 +1145,7 @@ def _run_job(job):
             save(job)
             continue
         _set(job, stage="Finding the best moments" + where, word_count=len(words))
-        left = int(o["max_clips"]) - len(job["clips"])
+        left = int(o["max_clips"]) - last_number(job)  # one that was deleted is not replaced by another
         if left <= 0 or len(bw) < 8:
             job["done_blocks"] = bi + 1
             save(job)
@@ -1089,7 +1176,7 @@ def _run_job(job):
         for c in found:
             c = Clip.model_validate(c)  # keep the same object that is stored, so renders update the job
             c.update(
-                id=f"clip{len(job['clips']) + 1:02d}",
+                id=f"clip{last_number(job) + 1:02d}",
                 start=media.quiet_cut(audio, c["start"] + shift),
                 end=media.quiet_cut(audio, c["end"] + shift),
                 style=o["style"],
@@ -1106,7 +1193,8 @@ def _run_job(job):
                 face = _facecam(job)
             if face:
                 c["facecam"] = face
-            job["clips"].append(c)
+            with _lock:
+                job["clips"].append(c)
             futures.append((renders.submit(ctx.bind(make), c, list(words)), c))
         job["ai"] = {"model": model, "tokens": tokens, "note": "", "log": notes[-5:]}
         job["done_blocks"] = bi + 1  # a restart from here on carries on with the next part
@@ -1129,6 +1217,13 @@ def _run_job(job):
     _finish_job(job, model, tokens, notes, t0)
 
 
+def _sweep(folder, pools):
+    """After a video was deleted while being made: when its helpers have ended, remove what they still wrote."""
+    for pool in pools:
+        pool.shutdown(wait=True, cancel_futures=True)
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def _worker(quick_only=False):
     while True:
         kind, a, cid = _q.get(quick_only)
@@ -1142,8 +1237,6 @@ def _worker(quick_only=False):
             continue
         with _lock:
             job = _jobs.get(a)
-            if job and kind == "job":
-                _started.add(a)
         if not job:
             if kind == "job":
                 _q.done()
@@ -1155,15 +1248,20 @@ def _worker(quick_only=False):
         try:
             logs.emit("job.started", msg="Started working.", job_id=a, kind=kind, clip_id=cid or "")
             if kind == "job":
-                _run_job(job)
-            else:
-                clip = next(c for c in job["clips"] if c["id"] == cid)
+                with halt.watching(lambda job=job: _unwanted(job)):
+                    _run_job(job)
+            elif clip := next((c for c in job["clips"] if c["id"] == cid), None):  # none: deleted while it waited
                 words = []
                 if clip.get("captions", True):
                     words = read_words(job)
                 render_one(job, clip, words)
             logs.emit("job.finished", msg="Finished working.", job_id=a, kind=kind, clip_id=cid or "")
+        except halt.Stopped:
+            logs.emit("job.removed", msg="Stopped: the video was deleted.", job_id=a, kind=kind, clip_id=cid or "")
         except Exception as e:  # noqa: BLE001
+            if a in _gone:  # its folder went away under it
+                logs.emit("job.removed", msg="Stopped: the video was deleted.", job_id=a, kind=kind, clip_id=cid or "")
+                continue
             (Path(job["dir"]) / "error.log").write_text(traceback.format_exc(), encoding="utf-8")
             logs.emit("job.failed", "error", msg="Work failed.", job_id=a, kind=kind, error=safe.friendly(e)[:200])
             if kind == "job":
@@ -1176,8 +1274,9 @@ def _worker(quick_only=False):
             ctx._uid.reset(token)
             ctx._request_id.reset(rid_token)
             if kind == "job":
-                with _lock:
-                    _started.discard(a)
+                pools = _pools.pop(a, [])
+                if a in _gone:
+                    _spawn(_sweep, job["dir"], pools)
                 _q.done()
 
 

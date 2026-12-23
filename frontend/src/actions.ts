@@ -29,12 +29,14 @@ export function useActions() {
       say("Recording stopped. Clips already made are kept.", "ok");
       api(`/api/live/${jid}/stop`, {method: "POST"}).catch(e => say(e.message, "bad")).finally(app.tick);
     },
-    async deleteJob(jid: string, waiting = false) {
-      if (!await app.confirm(waiting ? "Remove this video from the line?" : "Delete this video?", waiting ? "It has not started yet. It is taken off the line and nothing is kept." : "The video and all of its clips are permanently deleted. This cannot be undone.", waiting ? "Remove" : "Delete", true)) return;
+    async deleteJob(jid: string, now: "" | "waiting" | "making" = "") {
+      const waiting = now === "waiting";
+      if (!await app.confirm(waiting ? "Remove this video from the line?" : now ? "Stop and delete this video?" : "Delete this video?",
+        waiting ? "It has not started yet. It is taken off the line and nothing is kept." : `${now ? "The work on it stops. " : ""}The video and all of its clips are permanently deleted. This cannot be undone.`, waiting ? "Remove" : now ? "Stop and delete" : "Delete", true)) return;
       try { await api(`/api/jobs/${jid}`, {method: "DELETE"}); say(waiting ? "Removed from the line" : "Deleted"); app.tick(); } catch (e: any) { say(e.message, "bad"); }
     },
-    async deleteClip(jid: string, cid: string) {
-      if (!await app.confirm("Delete this clip?", "The clip is removed for good. The video and its other clips stay.", "Delete clip", true)) return;
+    async deleteClip(jid: string, cid: string, unfinished = false) {
+      if (!await app.confirm("Delete this clip?", (unfinished ? "It is not finished yet, and the work on it stops. " : "") + "The clip is removed for good. The video and its other clips stay.", "Delete clip", true)) return;
       try {
         await api(`/api/jobs/${jid}/clips/${encodeURIComponent(cid)}`, {method: "DELETE"});
         app.patchJobs(js => js.map(j => j.id === jid ? {...j, clips: j.clips.filter((c: any) => c.id !== cid)} : j));

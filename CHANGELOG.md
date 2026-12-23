@@ -2,6 +2,17 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.1.2 - 2026-12-23
+
+### Added
+
+- **Delete a clip that is not finished.** A clip that is waiting its turn or being made can be deleted, one at a time or several with Select. The work on it stops at once and the next clip gets its turn.
+- **Stop and delete a video** while it is being made. Before, you had to wait for it to finish.
+
+### Fixed
+
+- **Clips that seemed stuck on "Waiting its turn" after a restart.** The app searched the whole video for ad breaks again before making the clips that were left. It no longer does that when the clips are already chosen.
+
 ## 1.1.1 - 2026-12-23
 
 The first version with the new editor on all three: Windows, Linux and Mac. (1.1.0 has no Mac app.)

@@ -15,7 +15,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import media
+from . import halt, media
 
 WAIT = 420  # seconds one answer may take
 DEFAULT = "default"  # "whatever the program itself is set to"
@@ -114,7 +114,7 @@ def _why(which: str, program: str, said: str) -> ProgramError:
 
 def _run(command: list, prompt: str, folder: str, who: str, timeout: float | None):
     try:
-        return subprocess.run(
+        return halt.run(
             command,
             input=prompt,
             capture_output=True,

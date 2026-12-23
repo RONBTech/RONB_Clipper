@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from . import brain, creators, facecam, hashtags, jobs, media, transcribe
+from . import brain, creators, facecam, halt, hashtags, jobs, media, transcribe
 from .livebase import PAD, media_safe
 from .liverecord import Recorder
 from .models import Clip
@@ -57,13 +57,23 @@ class Renderer(Recorder):
         jobs.submit_live(lambda: self._render(c))
 
     def _render(self, clip):
-        """Runs on the render worker: copy the needed buffer pieces, then make the clip."""
+        """Runs on the render worker. A clip deleted meanwhile is dropped, with its files."""
+        try:
+            with halt.watching(lambda: jobs._unwanted(self.job, clip)):
+                halt.check()
+                self._render_now(clip)
+        except halt.Stopped:
+            jobs.drop_files(self.job, clip)
+
+    def _render_now(self, clip):
+        """Copy the needed buffer pieces, then make the clip."""
         with self.lock:
             # The buffer must not throw these pieces away while they are being copied.
             self.reading[clip["id"]] = clip["start"] - PAD - 5
         try:
             deadline = time.time() + 45
             while time.time() < deadline:
+                halt.check()
                 self._scan_segments()
                 if self.ended or (self.segments and self.segments[-1][2] >= clip["end"] + 1):
                     break

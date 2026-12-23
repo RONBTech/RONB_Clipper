@@ -50,10 +50,10 @@ function ClipCard({j, c}: {j: any; c: any}) {
             <Button label="Edit & post" size="sm" variant="primary" onClick={() => app.openClip(j.id, c.id)} />
           </div>}
           <HStack gap={1} align="center">
-            {!busy && <CheckboxInput label="Select" value={picked} onChange={toggle} />}
+            <CheckboxInput label="Select" value={picked} onChange={toggle} />
             <span className="grow" />
             <Button label="Copy post text" isIconOnly variant="ghost" size="sm" icon={<Ic n="copy" />} onClick={() => act.copyPost(c)} />
-            {!busy && <Button label="Delete this clip" isIconOnly variant="ghost" size="sm" icon={<Ic n="trash" />} onClick={() => act.deleteClip(j.id, c.id)} />}
+            <Button label="Delete this clip" isIconOnly variant="ghost" size="sm" icon={<Ic n="trash" />} onClick={() => act.deleteClip(j.id, c.id, busy)} />
           </HStack>
         </div>
       </div>
@@ -81,7 +81,8 @@ function Job({j}: {j: any}) {
           <span className="jthumb">{j.thumb ? <img src={`/media/${j.id}/thumb.jpg`} alt="" loading="lazy" /> : <Ic n={j.source?.type === "file" ? "film" : "link"} size={22} />}{j.duration ? <b>{fmt(j.duration)}</b> : null}</span>
           <VStack gap={0.5}><Heading level={3} maxLines={2}>{j.title || j.source.name}</Heading><Text color="secondary" size="sm">{meta}</Text></VStack>
         </HStack>
-        {j.status === "queued" && <Button label="Remove from the line" variant="ghost" size="sm" icon={<Ic n="x" />} onClick={() => act.deleteJob(j.id, true)} />}
+        {j.status === "queued" && <Button label="Remove from the line" variant="ghost" size="sm" icon={<Ic n="x" />} onClick={() => act.deleteJob(j.id, "waiting")} />}
+        {j.status === "running" && <Button label="Stop and delete" variant="ghost" size="sm" icon={<Ic n="trash" />} onClick={() => act.deleteJob(j.id, "making")} />}
         {!busy && <HStack gap={1} align="center" wrap="wrap">
           {j.clips.some((c: any) => c.status === "done") && <Button label="Download all" variant="secondary" size="sm" icon={<Ic n="down" />} onClick={() => act.download(j.clips.filter((c: any) => c.status === "done").map((c: any) => j.id + "." + c.id))} />}
           <Button label="Delete video" variant="ghost" size="sm" icon={<Ic n="trash" />} onClick={() => act.deleteJob(j.id)} />

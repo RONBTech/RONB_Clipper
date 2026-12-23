@@ -26,7 +26,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import logs, voices
+from . import halt, logs, voices
 from .media import NO_WINDOW
 
 MODEL = Path(__file__).resolve().parent / "faces" / "face_detection_yunet_2023mar.onnx"
@@ -116,6 +116,7 @@ def look(path: str | Path, start: float, end: float, src_w: int, src_h: int, thr
             raw = out.read(w * h * 3)
             if len(raw) < w * h * 3:
                 break
+            halt.check()  # the clip may have been deleted meanwhile
             if time.monotonic() - began > LOOK_SECONDS:
                 raise TimeoutError("looking for faces took too long")
             frame = np.frombuffer(raw, np.uint8).reshape(h, w, 3)

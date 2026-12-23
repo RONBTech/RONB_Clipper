@@ -1,4 +1,4 @@
-"""A video that is still waiting in line can be taken off it; one that has started cannot. Runs against the code
+"""A video can be deleted while it waits in line and while it is being made; a recording has to be stopped first. Runs against the code
 directly with its own empty data folder (the worker is not started)."""
 
 import os
@@ -51,21 +51,18 @@ with ctx.as_user(owner.id):
 
     running = video("running")
     r = c.delete("/api/jobs/" + running["id"])
-    check("a running video is refused", r.status_code, 409)
-    check("and the reason is plain", "being worked on right now" in r.text, True)
-    check("it is still there", jobs.get(running["id"]) is not None, True)
+    check("a video being made can be deleted", r.status_code, 200)
+    check("it is gone from the list too", jobs.get(running["id"]), None)
+    jobs.save(running)
+    check("the work still ending does not bring its folder back", Path(running["dir"]).exists(), False)
 
-    # the worker took it a moment ago: status still says waiting, but it has started
-    taken = video("queued")
-    jobs._started.add(taken["id"])
-    r = c.delete("/api/jobs/" + taken["id"])
-    check("a video the worker just took is refused", r.status_code, 409)
-    check("it is still there too", jobs.get(taken["id"]) is not None, True)
-    jobs._started.discard(taken["id"])
+    recording = video("live")
+    r = c.delete("/api/jobs/" + recording["id"])
+    check("a recording is refused", r.status_code, 409)
+    check("and the reason is plain", "Stop the recording first" in r.text, True)
+    check("it is still there", jobs.get(recording["id"]) is not None, True)
 
     done = video("done")
-    check("remove_waiting leaves a finished video alone", jobs.remove_waiting(done["id"]), False)
-    check("remove_waiting knows nothing about a made-up id", jobs.remove_waiting("nope"), False)
     r = c.delete("/api/jobs/" + done["id"])
     check("a finished video is still deleted as before", r.status_code, 200)
 

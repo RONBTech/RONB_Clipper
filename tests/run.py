@@ -136,6 +136,7 @@ def main() -> int:
             ("oauth state, secrets and signed links", ["tests/test_connect.py"]),
             ("chunked and direct uploads", ["tests/test_uploads.py"]),
             ("clip and video deletion", ["tests/test_delete.py"]),
+            ("deleting what is still being made", ["tests/test_delete_working.py"]),
             ("every API route answers", ["tests/test_routes.py"]),
             ("AI services", ["tests/test_ai.py"]),
             ("AI retry delays and fallbacks", ["tests/test_retry.py"]),

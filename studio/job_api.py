@@ -123,22 +123,17 @@ def clip_write(jid: str, cid: str):
 @router.delete("/api/jobs/{jid}", response_model=OkView, response_model_exclude_unset=True)
 def delete_job(jid: str):
     job = common.job_or_404(jid)
-    if job["status"] == "queued" and jid not in live.SESSIONS and jobs.remove_waiting(jid):
-        return {"ok": True}  # it was still waiting its turn: taken off the line
-    if job["status"] in ("queued", "running", "live") or jid in live.SESSIONS:
-        raise HTTPException(409, "This video is being worked on right now. Wait for it to finish, then delete it.")
-    jobs.delete(jid)
+    if job["status"] == "live" or jid in live.SESSIONS:
+        raise HTTPException(409, "This stream is being recorded right now. Stop the recording first, then delete it.")
+    jobs.delete(jid)  # one that is waiting or being made is stopped
     return {"ok": True}
 
 
 @router.delete("/api/jobs/{jid}/clips/{cid}", response_model=OkView, response_model_exclude_unset=True)
 def delete_clip(jid: str, cid: str):
     common.job_or_404(jid)
-    try:
-        if not account.delete_clip(jid, cid):
-            raise HTTPException(404, "No such clip")
-    except account.Busy as e:
-        raise HTTPException(409, str(e)) from e
+    if not account.delete_clip(jid, cid):
+        raise HTTPException(404, "No such clip")
     return {"ok": True}
 
 

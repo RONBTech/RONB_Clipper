@@ -18,12 +18,11 @@ video, and clips are then checked against that map.
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import numpy as np
 
-from . import config
+from . import config, halt
 
 _FFMPEG = "ffmpeg"
 
@@ -37,7 +36,7 @@ def motion_map(path: str | Path, bucket: float = 2.0) -> list[tuple[float, float
     Motion is the mean luma difference between consecutive frames: near zero for a
     frozen screen, high for anything actually moving."""
     try:
-        proc = subprocess.run(
+        proc = halt.run(
             [
                 _FFMPEG,
                 "-hide_banner",
@@ -129,7 +128,7 @@ def motion_center(path: str | Path, start: float, end: float) -> float | None:
     The edges are left out because that is where overlays sit. None when nothing moves enough to follow, or the
     video cannot be read: the caller then cuts the middle, as it always did."""
     try:
-        proc = subprocess.run(
+        proc = halt.run(
             [_FFMPEG, "-v", "error", "-ss", f"{max(0.0, start):.2f}", "-t", f"{max(0.5, end - start):.2f}", "-i", str(path)]
             + ["-an", "-vf", f"fps=4,scale={MOTION_W}:{MOTION_H},format=gray", "-f", "rawvideo", "-"],
             capture_output=True,

@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import captions as _captions
-from . import config, load, quality, speaker
+from . import config, halt, load, quality, speaker
 from .media import NO_WINDOW, run
 
 W, H = config.OUT_W, config.OUT_H
@@ -249,7 +249,7 @@ def _loudness_filter(src: Path, start: float, length: float) -> str:
     for any reason, the one-pass filter is used, which is what every clip had before."""
     plain = f"loudnorm={LOUD_TARGET}"
     try:
-        proc = subprocess.run(
+        proc = halt.run(
             ["ffmpeg", "-v", "info", "-ss", f"{start:.2f}", "-t", f"{length:.2f}", "-i", str(src), "-vn"]
             + ["-map", "0:a:0?", "-af", f"{plain}:print_format=json", "-f", "null", "-"],
             capture_output=True,
@@ -405,7 +405,7 @@ def _render_in(
     target = Path(f"{name}.mp4") if in_work else final
     error, failed = None, []
     for label, encoder in encoders():
-        proc = subprocess.run(
+        proc = halt.run(
             base + encoder + [str(target)],
             cwd=work,
             capture_output=True,
