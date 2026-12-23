@@ -17,6 +17,8 @@ When you press **Make clips**, one AI chooses the moments and writes the titles.
 key: RONB Clips starts the program on this computer and it uses the plan you are signed in to.
 
 - **No AI key saved?** Connect Claude Code or Codex ([below](#connecting)) and it is used by itself.
+- **"Not signed in"?** The Claude app and Claude Code sign in separately, so having the Claude app is not always enough. The
+  message shows one line to run in a terminal; it opens your browser to sign in. Once is enough. Codex works the same way.
 - **You also have keys?** The one you chose stays in use. Open **Settings, AI** and press **Use this** next to Claude Code or
   Codex to switch, and choose its model there. Sonnet is the usual one for Claude Code: quick, and easy on your plan's limits.
 - **Stop using** ends it. With no key either, clips are then picked by loudness.

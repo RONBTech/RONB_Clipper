@@ -13,6 +13,7 @@ The first version with the new editor on all three: Windows, Linux and Mac. (1.1
 
 ### Fixed
 
+- **Finding Claude Code and Codex.** The copy inside the Claude app on a Mac, and the ones that come with the VS Code add-ons, are now found.
 - **Buttons that kept spinning.** Remove, Disconnect, Turn off and other buttons that first ask "Are you sure?" never showed the question.
 
 ## 1.1.0 - 2026-12-22

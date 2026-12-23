@@ -47,21 +47,35 @@ def _look(name: str) -> str:
     return shutil.which(name) or next((str(p / n) for p in _places() for n in names if (p / n).is_file()), "")
 
 
+def _newest(places: list) -> str:
+    """The newest of the copies other apps keep: (folder, where to look inside it) for each place."""
+    copies = [f for folder, patterns in places if folder.is_dir() for x in patterns for f in folder.glob(x) if f.is_file()]
+    return str(max(copies, key=lambda f: f.stat().st_mtime)) if copies else ""
+
+
+def _extensions(inside: str) -> list:
+    """The same, for the add-ons of VS Code and the editors made from it."""
+    return [(Path.home() / editor / "extensions", [inside, inside + ".exe"]) for editor in (".vscode", ".cursor", ".windsurf")]
+
+
 def find_claude() -> str:
-    """The claude program. Someone who only has the Claude desktop app has no `claude` command at all: the app keeps its
-    own copy in its own folder."""
+    """The claude program. Someone who only has the Claude desktop app, or its add-on for VS Code, has no `claude` command
+    at all: those keep their own copy in their own folder. On a Mac that copy is itself packed as an app."""
     found = _look("claude")
     if found:
         return found
     roots = [Path.home() / ".config/Claude/claude-code", Path.home() / "Library/Application Support/Claude/claude-code"]
     if os.environ.get("APPDATA"):
         roots.append(Path(os.environ["APPDATA"]) / "Claude/claude-code")
-    copies = [f for r in roots if r.is_dir() for pattern in ("*/*/claude", "*/*/claude.exe") for f in r.glob(pattern) if f.is_file()]
-    return str(max(copies, key=lambda f: f.stat().st_mtime)) if copies else ""
+    names = ("claude", "claude.exe", "claude.app/Contents/MacOS/claude")
+    apps = [(r, [f"{depth}/{n}" for depth in ("*", "*/*") for n in names]) for r in roots]
+    return _newest(apps) or _newest(_extensions("anthropic.claude-code-*/resources/native-binary/claude"))
 
 
 def find_codex() -> str:
-    return _look("codex")
+    """The codex program, or the copy inside the Codex app or its add-on for VS Code."""
+    apps = [(Path(root) / "Codex.app/Contents/Resources", ["codex"]) for root in ("/Applications", Path.home() / "Applications")]
+    return _look("codex") or _newest(apps) or _newest(_extensions("openai.chatgpt-*/bin/*/codex"))
 
 
 def find(which: str) -> str:
@@ -78,11 +92,21 @@ def _env(program: str) -> dict:
     return env
 
 
-def _why(who: str, said: str) -> ProgramError:
+def _sign_in(which: str, program: str) -> str:
+    """The line that signs in, for a terminal. A copy kept by another app has no short name, so its whole path is given."""
+    name = {"claude-code": "claude", "codex": "codex"}[which]
+    start = name if shutil.which(name) else ("& " if os.name == "nt" else "") + f'"{program}"'
+    return start + {"claude-code": " auth login", "codex": " login"}[which]
+
+
+def _why(which: str, program: str, said: str) -> ProgramError:
+    who = NAMES[which]
     said = re.sub(r"\s+", " ", said).strip()[-300:]
     low = said.lower()
     if any(x in low for x in ("/login", "log in", "not logged in", "sign in", "oauth", "401", "unauthorized", "invalid api key")):
-        return ProgramError(f"{who} is not signed in on this computer. Open it once, sign in, then try again.")
+        return ProgramError(
+            f"{who} is not signed in on this computer. Run this once in a terminal, then try again: {_sign_in(which, program)}"
+        )
     if "limit" in low:
         return ProgramError(f"{who} has reached the limit of your plan. It said: {said}")
     return ProgramError(f"{who} could not answer. Open it once and check that it works. It said: {said or 'nothing'}")
@@ -136,7 +160,7 @@ def _ask_claude(program, model, prompt, system, image, timeout):
         done = _run(command, prompt, folder, NAMES["claude-code"], timeout)
     out = _result(done.stdout)
     if done.returncode or out.get("is_error") or not out:
-        raise _why(NAMES["claude-code"], str(out.get("result") or done.stderr or done.stdout or ""))
+        raise _why("claude-code", program, str(out.get("result") or done.stderr or done.stdout or ""))
     u = out.get("usage") or {}
     sent = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
     return str(out["result"] or ""), sent, int(u.get("output_tokens") or 0)
@@ -155,7 +179,7 @@ def _ask_codex(program, model, prompt, system, image, timeout):
             command.append(f"--image={picture}")
         done = _run([*command, "-"], f"{system}\n\n{prompt}", folder, NAMES["codex"], timeout)
         if done.returncode:
-            raise _why(NAMES["codex"], done.stderr or done.stdout or "")
+            raise _why("codex", program, done.stderr or done.stdout or "")
         said = last.read_text(encoding="utf-8", errors="replace") if last.is_file() else done.stdout
     return said, 0, 0
 

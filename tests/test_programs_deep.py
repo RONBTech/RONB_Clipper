@@ -44,6 +44,38 @@ def check(name, got, want=True):
 
 
 c = TestClient(server.app, base_url="http://127.0.0.1:8765", headers={"origin": "http://127.0.0.1:8765"})
+
+# ---- where the programs are: a copy kept by another app counts too
+home = Path(tempfile.mkdtemp(prefix="ronbclips-programs-places-"))
+real_home, real_which = programs.Path.home, programs.shutil.which
+programs.Path.home, programs.shutil.which = (lambda: home), (lambda name: None)
+real_places, programs._places = programs._places, lambda: [home / ".local/bin"]
+
+
+def put(where, at):
+    f = home / where
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("")
+    os.utime(f, (at, at))
+    return str(f)
+
+
+check("with no copy anywhere, nothing is found", (programs.find_claude(), programs.find("codex") in ("", "/Applications/Codex.app/Contents/Resources/codex")), ("", True))  # fmt: skip
+addon = put(".vscode/extensions/anthropic.claude-code-2.1.314-x/resources/native-binary/claude", 50)
+check("the add-on of VS Code has one", programs.find_claude(), addon)
+put("Library/Application Support/Claude/claude-code/2.1.165/claude.app/Contents/MacOS/claude", 100)
+newer = put("Library/Application Support/Claude/claude-code/2.1.295/9d64/claude.app/Contents/MacOS/claude", 200)
+check("the Claude app on a Mac has one, and the newest counts", programs.find_claude(), newer)
+newest = put(".config/Claude/claude-code/2.1.355/e0e4/claude", 300)
+check("the Claude app on Linux has one", programs.find_claude(), newest)
+command_itself = put(".local/bin/" + ("claude.exe" if os.name == "nt" else "claude"), 1)
+check("an ordinary install comes first", programs.find_claude(), command_itself)
+put(".vscode/extensions/openai.chatgpt-26.1021.1-x/bin/macos-aarch64/codex", 100)
+codex_newer = put(".cursor/extensions/openai.chatgpt-26.1111.2-x/bin/macos-aarch64/codex", 200)
+if not Path("/Applications/Codex.app").exists():
+    check("Codex's add-on has one too", programs.find_codex(), codex_newer)
+programs.Path.home, programs.shutil.which, programs._places = real_home, real_which, real_places
+
 here = {"claude": "/x/claude", "codex": "/x/codex"}
 programs.find_claude, programs.find_codex = (lambda: here["claude"]), (lambda: here["codex"])
 
@@ -131,8 +163,9 @@ check("signed out: the clips are picked by loudness", how["model"], None)
 check("...and the reason is said in plain words", "not signed in" in trouble[0])
 usage.forget_all()  # the pages look again every ten seconds
 check("...on every page too", "not signed in" in c.get("/api/usage").json()["problem"])
+check("...with the line that signs in", trouble[0].endswith("claude auth login") or trouble[0].endswith('"/x/claude" auth login'))
 reply["out"]["result"] = "You've hit your limit · resets 3pm"
-check("a used-up plan is said as it is", "resets 3pm" in str(programs._why("Claude Code", reply["out"]["result"])))
+check("a used-up plan is said as it is", "resets 3pm" in str(programs._why("claude-code", "/x/claude", reply["out"]["result"])))
 
 
 def slow(command, **kw):
