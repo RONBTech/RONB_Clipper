@@ -12,7 +12,7 @@ const STEPS: [string, string][] = [
   ["Welcome to RONB Clips", "Long videos and live streams go in. Short upright clips with captions come out."],
   ["Start with any video", "On Home, paste a YouTube, Twitch or Kick link, or add a video file from this computer. Then press Make clips."],
   ["The menu at the bottom", "Point at an icon to see its name. All videos holds your clips. Editor is for cutting by hand. Add a creator for a streamer you clip often, and RONB Clips can record them when they go live."],
-  ["Set up the AI", "In Settings, add an AI key so the AI picks the moments and writes titles. Without one, clips are picked by loudness."],
+  ["Set up the AI", "In Settings, AI, choose Claude Code or Codex if you have them, or add an AI key. The AI picks the moments and writes titles. Without one, clips are picked by loudness."],
 ];
 
 /* The first-run welcome: a few short steps, shown once. */

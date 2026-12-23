@@ -898,7 +898,7 @@ def _listen(pid: str, asset: dict, language: str, say) -> dict:
 def find(pid: str, aid: str, language: str = "") -> dict:
     """Start looking for potential clips in one video. The AI is required: there is no guessing without it."""
     if not config.ai_ready():
-        raise Problem("Add an AI key first. Show Potential Clips needs one.")
+        raise Problem("Add an AI key, or choose Claude Code or Codex under Settings, AI, first. Show Potential Clips needs one.")
     asset = _asset(_read(pid), aid)
     if asset["kind"] != "video" or not asset.get("has_audio"):
         raise Problem("Choose a video with talking in it.")
@@ -947,7 +947,7 @@ def _find(pid: str, aid: str, language: str):
             log=trouble.append,
         )
         if not how.get("model"):  # the guess by loudness is not what was asked for
-            raise Problem(trouble[-1].split("failed: ", 1)[-1][:300] if trouble else "The AI did not answer. Check your key.")
+            raise Problem(trouble[-1].split("failed: ", 1)[-1][:300] if trouble else "The AI did not answer. Check it under Settings, AI.")
         clips = [{k: c.get(k) for k in ("start", "end", "score", "title", "hook", "reason")} for c in found]
         result = {"state": "done", "clips": clips}
     except Exception as error:  # noqa: BLE001 - whatever it was, the page says so

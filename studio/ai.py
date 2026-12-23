@@ -1,7 +1,7 @@
-"""Talking to the AI service. You bring your own key, and choose the service and model in the dashboard
-(Settings, AI) or in .env. What is saved from the dashboard is kept in ai.json in the data folder and wins.
+"""Talking to the AI service. You bring your own key, or let Claude Code or Codex on this computer answer with no key
+(programs.py), and choose the service and model in the dashboard (Settings, AI) or in .env. What is saved from the dashboard is kept in ai.json in the data folder and wins.
 
-    RONBCLIPS_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom
+    RONBCLIPS_AI_PROVIDER   gemini | openai | xai | groq | openrouter | anthropic | ollama | custom | claude-code | codex
     RONBCLIPS_AI_MODELS     one or more model ids, comma separated, tried in this order
     RONBCLIPS_AI_KEY        your key (or RONBCLIPS_AI_KEY_FILE, a file holding it)
     RONBCLIPS_AI_BASE_URL   only for "custom" (any service that speaks the OpenAI chat format), or to override
@@ -21,7 +21,7 @@ import time
 
 import httpx
 
-from . import config, ctx, secretfile
+from . import config, ctx, programs, secretfile
 
 # name -> (label shown on the pages, address, how it is spoken to, where to get a key, an example model id)
 PROVIDERS = {
@@ -39,7 +39,10 @@ PROVIDERS = {
     "anthropic": ("Claude", "https://api.anthropic.com/v1", "anthropic", "https://console.anthropic.com", ""),
     "ollama": ("Ollama (on this machine)", "http://127.0.0.1:11434/v1", "openai", "https://ollama.com", "llama3.1"),
     "custom": ("Custom (OpenAI-compatible)", "", "openai", "", ""),
+    "claude-code": ("Claude Code", "", "program", "", ""),
+    "codex": ("Codex", "", "program", "", ""),
 }
+PROGRAMS = tuple(programs.NAMES)  # programs on this computer: no key and no address
 ALIASES = {"google": "gemini", "grok": "xai", "claude": "anthropic", "local": "ollama"}
 NO_KEY = {"ollama", "custom"}  # a model running on your own machine needs no key
 
@@ -69,15 +72,43 @@ def _from_dashboard() -> dict:
 
 
 def current() -> dict:
-    """Provider, models, address and key: what the dashboard saved, or else what .env says."""
+    """Provider, models, address and key: what the dashboard saved, or else what .env says. With neither, a Claude Code
+    or Codex that was connected under Settings answers: whoever connected it expects it to be used."""
     d = _from_dashboard()
     p = str(d.get("provider") or config.AI_PROVIDER or "").strip().lower()
+    p = ALIASES.get(p, p)
+    if not d.get("provider") and p not in PROGRAMS and not (config.AI_MODELS and (p in NO_KEY or config.ai_key())):
+        p = ("" if d.get("no_programs") else _connected()) or p
+    if p in PROGRAMS:
+        wanted = list(d.get("models") or []) if d.get("provider") else list(config.AI_MODELS)
+        return {"provider": p, "models": wanted or [programs.MODELS[p][0][0]], "base_url": "", "key": ""}
     return {
-        "provider": ALIASES.get(p, p),
+        "provider": p,
         "models": list(d["models"]) if d.get("provider") else list(config.AI_MODELS),
         "base_url": (str(d.get("base_url") or "") if d.get("provider") else config.AI_BASE_URL).rstrip("/"),
         "key": str(d["key"]) if d.get("provider") and "key" in d else config.ai_key(),
     }
+
+
+_seen = {"at": 0.0, "which": ""}
+
+
+def _connected() -> str:
+    """The assistant connected under Settings, Codex & Claude Code, if its program is here. Looked up every few seconds at
+    most: this is asked on every page."""
+    from . import mcp
+
+    if time.monotonic() - _seen["at"] > 5 or not _seen["at"]:
+        secret = mcp.key()
+        on = {"claude-code": mcp.claude_connected, "codex": mcp.codex_connected}
+        _seen["which"] = next((w for w in PROGRAMS if secret and on[w](secret) and programs.find(w)), "")
+        _seen["at"] = time.monotonic()
+    return _seen["which"]
+
+
+def look_again():
+    """An assistant was connected or disconnected."""
+    _seen["at"] = 0.0
 
 
 def provider() -> str:
@@ -103,6 +134,8 @@ def base_url() -> str:
 
 def ready() -> bool:
     c = current()
+    if c["provider"] in PROGRAMS:
+        return bool(programs.find(c["provider"]))
     return bool(c["provider"] in PROVIDERS and c["models"] and base_url() and (c["key"] or c["provider"] in NO_KEY))
 
 
@@ -139,11 +172,14 @@ def _entry(ident: str) -> dict | None:
     return next((e for e in saved() if e["id"] == ident), None)
 
 
-def _write(entries: list, active: str):
-    """Keep the list, with the chosen one copied to the top. No keys left: the file goes, and .env counts again."""
+def _write(entries: list, active: str, no_programs: bool = False):
+    """Keep the list, with the chosen one copied to the top. No keys left: the file goes, and .env counts
+    again. `no_programs` keeps one thing: that a connected Claude Code or Codex should not pick clips by itself."""
     f = _file()
     use_entry = next((e for e in entries if e["id"] == active), entries[0] if entries else None)
-    if use_entry is None:
+    if use_entry is None and no_programs:
+        secretfile.write_private(f, json.dumps({"no_programs": True}).encode("utf-8"))
+    elif use_entry is None:
         f.unlink(missing_ok=True)
     else:
         top = {k: use_entry[k] for k in ("provider", "models", "base_url", "key")}
@@ -151,10 +187,21 @@ def _write(entries: list, active: str):
     _saved["at"] = None
 
 
-def use(ident: str) -> dict:
-    """Switch to a key that was saved before."""
+def use(ident: str, model: str = "") -> dict:
+    """Switch to a key that was saved before, or to Claude Code or Codex (with the model to ask, if one is given)."""
     with _lock:
         entries = saved()
+        if ident in PROGRAMS:
+            if not programs.find(ident):
+                raise ValueError(f"{programs.NAMES[ident]} wasn't found on this computer.")
+            if model and not re.fullmatch(r"[\w.\-:/\[\]]{1,100}", model):
+                raise ValueError("That model name has characters a model name doesn't use.")
+            entry = next((e for e in entries if e["id"] == ident), None)
+            if entry is None:
+                entry = {"id": ident, "name": "", "provider": ident, "models": [programs.MODELS[ident][0][0]], "base_url": "", "key": ""}
+                entries.append(entry)
+            if model:
+                entry["models"] = [model]
         if not any(e["id"] == ident for e in entries):
             raise ValueError("That saved key is no longer there.")
         _write(entries, ident)
@@ -166,10 +213,10 @@ def remove(ident: str) -> dict:
     with _lock:
         entries = saved()
         left = [e for e in entries if e["id"] != ident]
-        if len(left) == len(entries):
+        if len(left) == len(entries) and ident not in PROGRAMS:  # a connected program is in use without being saved
             raise ValueError("That saved key is no longer there.")
         now = active_id()
-        _write(left, now if now != ident else "")
+        _write(left, now if now != ident else "", no_programs=ident in PROGRAMS)
     problems.clear()
     return public()
 
@@ -201,13 +248,29 @@ def public() -> dict:
         "ready": ready(),
         "label": label(),
         "saved_here": bool(_from_dashboard().get("provider")),
-        "saved": [_public_entry(e) for e in saved()],
-        "active": active_id(),
+        "saved": [_public_entry(e) for e in saved() if e["provider"] not in PROGRAMS],
+        "active": c["provider"] if c["provider"] in PROGRAMS else active_id(),
+        "programs": _public_programs(c),
         "providers": [
             {"id": k, "label": v[0], "address": v[1], "needs_key": k not in NO_KEY, "key_url": v[3], "example": v[4]}
             for k, v in PROVIDERS.items()
+            if k not in PROGRAMS
         ],
     }
+
+
+def _public_programs(c: dict) -> list:
+    """Claude Code and Codex for the settings page: the ones that are on this computer."""
+    out = []
+    for which in PROGRAMS:
+        if programs.find(which):
+            entry = _entry(which) or {}
+            model = (c["models"] if c["provider"] == which else entry.get("models") or [programs.MODELS[which][0][0]])[0]
+            choices = [{"id": i, "name": n} for i, n in programs.MODELS[which]]
+            if model not in [x["id"] for x in choices]:
+                choices.append({"id": model, "name": model})
+            out.append({"id": which, "name": programs.NAMES[which], "model": model, "models": choices})
+    return out
 
 
 def save(provider_id: str, model_ids, address: str = "", new_key=None, name: str = "", ident: str = "") -> dict:
@@ -215,7 +278,7 @@ def save(provider_id: str, model_ids, address: str = "", new_key=None, name: str
     never has it to send back); an empty string removes it. `ident` says which saved key to change: "new" adds another
     one, and nothing means the one saved for this service, if there is one."""
     p = ALIASES.get(str(provider_id or "").strip().lower(), str(provider_id or "").strip().lower())
-    if p not in PROVIDERS:
+    if p not in PROVIDERS or p in PROGRAMS:
         raise ValueError("Choose one of the AI services in the list.")
     if isinstance(model_ids, str):
         model_ids = model_ids.split(",")
@@ -262,7 +325,7 @@ def list_models(provider_id=None, address=None, with_key=None, ident: str = "") 
     """The model ids a service offers, so the settings page can show a list to pick from."""
     c = current()
     p = ALIASES.get(str(provider_id or c["provider"]).lower(), str(provider_id or c["provider"]).lower())
-    if p not in PROVIDERS:
+    if p not in PROVIDERS or p in PROGRAMS:
         raise ValueError("Choose one of the AI services in the list.")
     if ident == "new":  # adding another key: never borrow the one in use
         c = {"provider": "", "key": "", "base_url": ""}
@@ -318,6 +381,8 @@ problems: dict = {}  # per user: why the AI last failed, for the dashboard; clea
 
 def explain(e) -> str:
     """What went wrong with an AI call, in words the owner can act on."""
+    if provider() in PROGRAMS:
+        return str(e) if isinstance(e, programs.ProgramError) else ""
     text, low = str(e), str(e).lower()
     name = (models() or ["?"])[0]
     if "404" in text or "not found" in low or "does not exist" in low or "unknown model" in low or "not_found" in low:
@@ -468,6 +533,8 @@ def call(model: str, prompt: str, schema: dict, timeout: float | None = None):
 
     `timeout` is how long one answer may take. A live stream passes a short one, because a slow
     answer must not stop the recording."""
+    if provider() in PROGRAMS:
+        return _program(model, prompt, schema, timeout)
     how = PROVIDERS[provider()][2]
     if provider() == "ollama":
         return _ollama(model, prompt, schema, timeout)
@@ -483,6 +550,8 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
     if not ready() or not image or not models():
         return "", 0, 0
     model = models()[0]
+    if provider() in PROGRAMS:
+        return programs.ask(provider(), model, prompt, SYSTEM, image, _patient(timeout))
     b64 = base64.b64encode(image).decode()
     how = PROVIDERS[provider()][2]
     if how == "gemini":
@@ -536,6 +605,19 @@ def see(prompt: str, image: bytes, timeout: float | None = None) -> tuple[str, i
     text = data["choices"][0]["message"].get("content") or ""
     u = data.get("usage") or {}
     return text, int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
+
+
+SYSTEM = "You work inside a video app. Answer the request directly, exactly in the form it asks for, and nothing else."
+
+
+def _patient(timeout):
+    """A program needs a few seconds just to start, so a live stream waits a little longer for it."""
+    return max(timeout, 75) if timeout else None
+
+
+def _program(model, prompt, schema, timeout=None):
+    said, sent, wrote = programs.ask(provider(), model, _wrapped(prompt, schema), SYSTEM, timeout=_patient(timeout))
+    return _parse(said), sent, wrote
 
 
 def _gemini(model, prompt, schema, timeout=None):

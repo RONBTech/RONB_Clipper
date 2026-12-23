@@ -170,10 +170,12 @@ export function AppProvider({children}: {children: ReactNode}) {
   useEffect(() => { if (route.view === "overview") loadOverview().catch(() => {}); if (route.view === "usage") loadUsage().catch(() => {}); }, [route.view, loadOverview, loadUsage]);
   useEffect(() => { if (route.view.startsWith("c:") && creators.length && !creators.some(c => "c:" + c.id === route.view)) go("overview"); }, [creators, route.view, go]);
 
+  /* Opened a moment later on purpose: a button's clickAction holds back every change to the page until it is finished, and
+     it is not finished until this box is answered. Opened straight away, the box would never show and the button would spin. */
   const confirm = useCallback((title: string, text: string, ok = "Confirm", danger = false) =>
-    new Promise<boolean>(resolve => { setTypedValue(""); setConfirmState({title, text, ok, danger, resolve}); }), []);
+    new Promise<boolean>(resolve => setTimeout(() => { setTypedValue(""); setConfirmState({title, text, ok, danger, resolve}); })), []);
   const confirmTyped = useCallback((title: string, text: string, typed: string, ok: string) =>
-    new Promise<boolean>(resolve => { setTypedValue(""); setConfirmState({title, text, ok, danger: true, typed, resolve}); }), []);
+    new Promise<boolean>(resolve => setTimeout(() => { setTypedValue(""); setConfirmState({title, text, ok, danger: true, typed, resolve}); })), []);
   const settle = (v: boolean) => { confirmState?.resolve(v); setConfirmState(null); };
   askRef.current = (title, text, ok) => confirm(title, text, ok, true);
 

@@ -39,7 +39,8 @@ are there, and only then offer to delete the old folder. Never delete anything w
 |---|---|
 | `studio/server.py` | Every web route, and the gate that runs before each request (who is asking, limits, headers) |
 | `studio/config.py` | Every setting, read from environment variables |
-| `studio/ai.py` | The only code that talks to an AI service, and the AI settings saved from the dashboard (`ai.json` in the data folder) |
+| `studio/ai.py` | The only code that talks to an AI service (or has `programs.py` ask Claude Code or Codex), and the AI settings saved from the dashboard (`ai.json` in the data folder) |
+| `studio/programs.py` | Claude Code and Codex on this computer as the AI, with no key: finding them, asking them, saying what went wrong. Used by `ai.py` and `editor_ai.py` |
 | `studio/brain.py` | The prompts: finding clips, live judging, hooks and titles, caption fixes |
 | `studio/usage.py` | The record of AI calls and tokens shown on the AI usage page |
 | `studio/jobs.py` | The video pipeline |

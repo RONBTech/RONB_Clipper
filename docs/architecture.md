@@ -55,6 +55,7 @@ sequenceDiagram
 - `studio/*_api.py`, `studio/providers.py`, and `studio/settings.py` define HTTP routes and request models.
 - `studio/jobs.py`, `studio/transcribe.py`, `studio/brain.py`, and `studio/render.py` run the clipping pipeline.
 - `studio/speech.py` and `studio/whisper.py` write down English and Nepali videos (NepTrans v4) and run the speech models people add themselves; live streams use the faster `studio/transcribe.py`.
+- `studio/programs.py` runs Claude Code or Codex on this computer as the AI, when that is chosen or no key is saved.
 - `studio/mcp.py` is the built-in MCP server that lets Codex and Claude Code use the app.
 - `studio/editor_commands.py` holds every change to an editor timeline as a command, shared by MCP, the AI chat and the API.
 - `studio/elements.py` keeps each person's own Shapes list: what the AI built or they saved, to use again in any edit.

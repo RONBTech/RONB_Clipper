@@ -36,15 +36,16 @@ export function PotentialClips({pid, assets, analysis, onProject, onAdd}: {
       <VStack gap={4}>
         {!info ? <Text color="secondary">Loading…</Text> : !ready ? (
           <VStack gap={3}>
-            <Banner status="info" title="Add an AI key first." description="Finding potential clips needs an AI service. Your key is saved on this computer, and you only add it once." />
+            <Banner status="info" title="Choose an AI first." description="Finding potential clips needs one. Use Claude Code or Codex if they are here, or add a key. You only do this once." />
+            {info.programs.length > 0 && <SavedKeys info={info} onChange={setInfo} />}
             <AiKeyForm info={info} onDone={load} />
           </VStack>
         ) : (
           <VStack gap={4}>
             <VStack gap={2}>
               <Text weight="semibold">AI to use</Text>
-              {info.saved.length ? <SavedKeys info={info} onChange={setInfo} />
-                : <Text size="sm" color="secondary">The key from your .env file ({info.label}) is in use.</Text>}
+              {(info.saved.length > 0 || info.programs.length > 0) && <SavedKeys info={info} onChange={setInfo} />}
+              {!info.saved.length && !info.programs.some((p: any) => p.id === info.active) && <Text size="sm" color="secondary">The key from your .env file ({info.label}) is in use.</Text>}
               {adding ? <AiKeyForm info={info} onDone={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} />
                 : <div><Button label="Add another API" size="sm" onClick={() => setAdding(true)} /></div>}
             </VStack>

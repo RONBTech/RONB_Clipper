@@ -48,7 +48,7 @@ export function AssistantsTab() {
   return (
     <VStack gap={4}>
       <Card padding={5}><VStack gap={4}>
-        <VStack gap={1}><Heading level={2}>Codex and Claude Code</Heading><Text color="secondary">Ask Codex or Claude Code for clips in your own words. They read what is said, choose the moments and write the titles. The clips get made here. You don't need an AI key: they use the plan you already have with them.</Text></VStack>
+        <VStack gap={1}><Heading level={2}>Codex and Claude Code</Heading><Text color="secondary">Ask Codex or Claude Code for clips in your own words. They read what is said, choose the moments and write the titles. The clips get made here. You don't need an AI key: they use the plan you already have with them. If you have no AI key, the clips you make inside RONB Clips are picked by them too. <a className="inline-link" href="/settings/ai" onClick={e => { e.preventDefault(); app.go("settings", "ai"); }}>Choose which AI</a>.</Text></VStack>
         <HStack gap={3} align="center" wrap="wrap">
           {a.on ? <Badge variant="success" label="On" /> : <Badge variant="neutral" label="Off" />}
           {a.on && a.seen_at > 0 && <Text color="secondary" size="sm">{NAMES[a.seen] || a.seen} used it {ago(a.seen_at)}</Text>}

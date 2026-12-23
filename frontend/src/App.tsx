@@ -68,7 +68,7 @@ export default function App() {
         description={up.restart ? "Close RONB Clips and start it again to use it." : undefined}
         endContent={<HStack gap={2}><Button label={up.restart ? "What's new" : "How to update"} size="sm" variant="primary" onClick={app.openUpdate} /><Button label="Later" size="sm" variant="ghost" onClick={() => { try { localStorage.setItem("ronbclips_update_seen", up.latest || ""); } catch { /* no storage */ } app.refreshStatus(); }} /></HStack>} />
     : ai && ai.ready === false && route.view !== "usage" && route.view !== "settings" && route.view !== "editor"
-    ? <Banner status="info" title="Add your AI key to let the AI pick clips and write titles." description="Until then, clips are picked by loudness. Codex or Claude Code can pick them too, with no key: see Settings." endContent={<Button label="Add AI key" size="sm" variant="primary" icon={<Ic n="plus" />} onClick={() => app.go("settings", "ai")} />} />
+    ? <Banner status="info" title="Choose an AI to pick clips and write titles." description="Until then, clips are picked by loudness. Claude Code or Codex work with no key." endContent={<Button label="Choose AI" size="sm" variant="primary" icon={<Ic n="plus" />} onClick={() => app.go("settings", "ai")} />} />
     : null;
 
   // the editor takes the whole window: no header, no dock, nothing to scroll

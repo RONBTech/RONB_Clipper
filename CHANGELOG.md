@@ -2,6 +2,19 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.1.1 - 2026-12-23
+
+The first version with the new editor on all three: Windows, Linux and Mac. (1.1.0 has no Mac app.)
+
+### Added
+
+- **Claude Code and Codex make the clips in the app too.** With one of them connected and no AI key, pressing Make clips lets it choose the moments and write the titles, on the plan you are signed in to. Before, that only worked when you asked for clips from Claude Code or Codex, and clips made in the app were picked by loudness. Live streams, captions and Show Potential Clips use it as well.
+- **Choose it under Settings, AI.** Claude Code and Codex are in the list next to your keys, with a model to pick, Use this and Stop using. A key you already saved stays in use until you switch.
+
+### Fixed
+
+- **Buttons that kept spinning.** Remove, Disconnect, Turn off and other buttons that first ask "Are you sure?" never showed the question.
+
 ## 1.1.0 - 2026-12-22
 
 ### Added

@@ -25,8 +25,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 
-from . import api_common as common
 from . import (
+    ai,
     brain,
     config,
     ctx,
@@ -38,12 +38,15 @@ from . import (
     jobs,
     logs,
     media,
+    programs,
     render,
     roman,
     safe,
     secretfile,
     speech,
+    usage,
 )
+from . import api_common as common
 from .models import AssistantInput, AssistantView, JobInput, OkView
 
 router = APIRouter()
@@ -98,6 +101,14 @@ def turn(on: bool):
         else:
             _file().unlink(missing_ok=True)
             _seen.update(name="", at=0.0)
+    _changed()
+
+
+def _changed():
+    """A connected assistant also picks the clips made in the app when there is no AI key, so every page looks again."""
+    ai.look_again()
+    usage.forget_all()
+    ctx.bump()
 
 
 def address() -> str:
@@ -132,17 +143,7 @@ def _codex_file() -> Path:
 
 
 def _find_claude() -> str:
-    """The claude program. An app opened from a menu does not always know the folders a terminal does, and someone who
-    only has the Claude desktop app has no `claude` command at all: the app keeps its own copy in its own folder."""
-    places = [Path.home() / ".local/bin", Path.home() / ".claude/local", Path("/usr/local/bin"), Path("/opt/homebrew/bin")]
-    found = shutil.which("claude") or next((str(p / "claude") for p in places if (p / "claude").is_file()), "")
-    if found:
-        return found
-    roots = [Path.home() / ".config/Claude/claude-code", Path.home() / "Library/Application Support/Claude/claude-code"]
-    if os.environ.get("APPDATA"):
-        roots.append(Path(os.environ["APPDATA"]) / "Claude/claude-code")
-    copies = [f for r in roots if r.is_dir() for pattern in ("*/*/claude", "*/*/claude.exe") for f in r.glob(pattern) if f.is_file()]
-    return str(max(copies, key=lambda f: f.stat().st_mtime)) if copies else ""
+    return programs.find_claude()
 
 
 def _without_ours(text: str) -> str:
@@ -254,7 +255,7 @@ def get_assistant():
         "has_claude": bool(_find_claude()),
         "claude_on": claude_connected(secret),
         "codex_on": codex_connected(secret),
-        "has_codex": bool(shutil.which("codex")) or _codex_file().parent.is_dir(),
+        "has_codex": bool(programs.find_codex()) or _codex_file().parent.is_dir(),
         "seen": _seen["name"],
         "seen_at": _seen["at"],
         "key": secret,
@@ -286,6 +287,7 @@ def connect(request: Request, which: str):
             raise HTTPException(500, "Codex's settings file couldn't be changed. Copy the text into it instead.") from e
     else:
         raise HTTPException(404)
+    _changed()
     return {"ok": True}
 
 
@@ -305,6 +307,7 @@ def disconnect(request: Request, which: str):
             raise HTTPException(500, "Codex's settings file couldn't be changed. Remove the RONB Clips entry from it yourself.") from e
     else:
         raise HTTPException(404)
+    _changed()
     return {"ok": True}
 
 

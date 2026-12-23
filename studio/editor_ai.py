@@ -16,17 +16,12 @@ The AI cannot reach anything else: no files, no tools, no settings.
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
 
 import httpx
 
-from . import ai, brain, editor, editor_commands, elements, mcp, media, usage
+from . import ai, brain, editor, editor_commands, elements, programs, usage
 
 MAX_CODE = 40_000
 MAX_ANSWER_TOKENS = 16_000
@@ -39,22 +34,18 @@ CLAUDE_MODELS = [("", "Default"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haik
 
 def _entries() -> list:
     """The saved AI keys; with none saved, the one from .env."""
-    found = ai.saved()
-    if not found and ai.ready():
+    found = [e for e in ai.saved() if e["provider"] not in ai.PROGRAMS]
+    if not found and ai.ready() and ai.provider() not in ai.PROGRAMS:
         found = [{"id": "env", "name": "", **ai.current()}]
     return found
-
-
-def _codex() -> str:
-    return shutil.which("codex") or ""
 
 
 def options() -> dict:
     """Everyone who can be asked, and their models."""
     out = []
-    if mcp._find_claude():
+    if programs.find_claude():
         out.append({"id": "claude", "name": "Claude Code", "models": [{"id": i, "name": n} for i, n in CLAUDE_MODELS], "typed": True})
-    if _codex():
+    if programs.find_codex():
         out.append({"id": "codex", "name": "Codex", "models": [{"id": "", "name": "Default"}], "typed": True})
     for e in _entries():
         label = ai.PROVIDERS.get(e.get("provider"), ("AI",))[0]
@@ -66,59 +57,13 @@ def options() -> dict:
 # ---------------------------------------------------------------- asking
 
 
-def _cli_env() -> dict:
-    """The assistant gets an ordinary environment, without the app's own libraries or settings."""
-    hidden = ("LD_LIBRARY_PATH", "PYTHONHOME", "PYTHONPATH")
-    return {k: v for k, v in os.environ.items() if k not in hidden and not k.startswith("RONBCLIPS_")}
+SYSTEM = "You are the editing assistant inside a video editor."
 
 
-def _run(command: list, prompt: str, folder: str, who: str) -> str:
-    try:
-        done = subprocess.run(
-            command,
-            input=prompt,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=WAIT,
-            env=_cli_env(),
-            cwd=folder,
-            creationflags=media.NO_WINDOW,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"{who} took too long to answer. Try a smaller request.") from error
-    except OSError as error:
-        raise RuntimeError(f"{who} could not be started.") from error
-    if done.returncode != 0:
-        said = (done.stderr or done.stdout or "").strip()[-300:]
-        raise RuntimeError(f"{who} could not answer. Open it once and check you are signed in. It said: {said}")
-    return done.stdout
-
-
-def _ask_claude(model: str, prompt: str) -> str:
-    program = mcp._find_claude()
-    if not program:
-        raise RuntimeError("Claude Code wasn't found on this computer.")
-    command = [program, "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
-    command += ["--setting-sources", "", "--system-prompt", "You are the editing assistant inside a video editor."]
-    if model:
-        command += ["--model", model]
-    with tempfile.TemporaryDirectory() as folder:
-        return _run(command, prompt, folder, "Claude Code")
-
-
-def _ask_codex(model: str, prompt: str) -> str:
-    program = _codex()
-    if not program:
-        raise RuntimeError("Codex wasn't found on this computer.")
-    with tempfile.TemporaryDirectory() as folder:
-        last = Path(folder) / "answer.txt"
-        command = [program, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--output-last-message", str(last)]
-        if model:
-            command += ["--model", model]
-        said = _run([*command, "-"], prompt, folder, "Codex")
-        return last.read_text(encoding="utf-8", errors="replace") if last.is_file() else said
+def _ask_program(which: str, model: str, prompt: str) -> str:
+    said, sent, wrote = programs.ask(which, model, prompt, SYSTEM)
+    usage.record(sent, wrote, "editor chat")
+    return said
 
 
 def _ask_key(entry: dict, model: str, prompt: str) -> str:
@@ -176,9 +121,9 @@ def _ask_key(entry: dict, model: str, prompt: str) -> str:
 
 def _ask(provider: str, model: str, prompt: str) -> str:
     if provider == "claude":
-        return _ask_claude(model, prompt)
+        return _ask_program("claude-code", model, prompt)
     if provider == "codex":
-        return _ask_codex(model, prompt)
+        return _ask_program("codex", model, prompt)
     entry = next((e for e in _entries() if "key:" + str(e["id"]) == provider), None)
     if not entry:
         raise RuntimeError("Choose an AI first. You can add one in Settings.")

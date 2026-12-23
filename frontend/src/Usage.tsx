@@ -14,7 +14,7 @@ export function UsagePage() {
   const tile = (v: React.ReactNode, l: string) => <Card padding={4}><VStack gap={1}><Text size="3xl" weight="bold" hasTabularNumbers>{v}</Text><Text color="secondary" size="sm">{l}</Text></VStack></Card>;
   return (
     <VStack gap={5}>
-      {!u.ready && <Card padding={5}><VStack gap={2}><Heading level={3}>The AI isn't set up yet</Heading><Text color="secondary">Add a key to let the AI pick clips and write titles. Until then, clips are picked by loudness.</Text><div><Button label="Add AI key" variant="primary" onClick={() => app.go("settings", "ai")} /></div></VStack></Card>}
+      {!u.ready && <Card padding={5}><VStack gap={2}><Heading level={3}>The AI isn't set up yet</Heading><Text color="secondary">Choose one to let it pick clips and write titles. Claude Code or Codex work with no key. Until then, clips are picked by loudness.</Text><div><Button label="Choose AI" variant="primary" onClick={() => app.go("settings", "ai")} /></div></VStack></Card>}
       <div className="tiles">
         {tile(u.today_calls.toLocaleString(), "AI calls today")}{tile(fmtK(u.today_tokens), "Tokens today")}
         {tile(u.calls_total.toLocaleString(), "AI calls, all time")}{tile(fmtK(u.tokens_total), "Tokens, all time")}

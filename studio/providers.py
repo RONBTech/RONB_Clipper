@@ -76,7 +76,7 @@ def _ai_changed(out: dict) -> dict:
 def ai_use(body: AIUseInput):
     throttle("aisave:" + ctx.uid(), 60, 600)
     try:
-        return _ai_changed(ai.use(body.id))
+        return _ai_changed(ai.use(body.id, body.model))
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
 

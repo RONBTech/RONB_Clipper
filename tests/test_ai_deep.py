@@ -106,7 +106,7 @@ def use(provider, models=None, address="", key="env-key-123456789"):
 
 
 # ---------------------------------------------------------------- the registry and the settings in use
-check("all eight services are in the list", len(ai.PROVIDERS), 8)
+check("all eight services, Claude Code and Codex are in the list", len(ai.PROVIDERS), 10)
 check(
     "aliases point at the real service",
     [ai.ALIASES[x] for x in ("google", "grok", "claude", "local")],

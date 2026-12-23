@@ -25,17 +25,17 @@ function AiTab() {
   const app = useApp();
   const [k, setK] = useState<any>(null);
   const [form, setForm] = useState<any>(null);          // null closed, {} a new key, or the saved one being changed
-  const load = () => api("/api/ai").then(d => { setK(d); setForm(d.saved.length || d.ready ? null : {}); }).catch(e => app.say(e.message, "bad"));
+  const load = () => api("/api/ai").then(d => { setK(d); setForm(d.saved.length || d.ready || d.programs.length ? null : {}); }).catch(e => app.say(e.message, "bad"));
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
   if (!k) return <Text color="secondary">Loading…</Text>;
   const test = async () => { try { await taskResult(await send("/api/ai/test")); app.say("The AI answered. All good.", "ok"); } catch (e: any) { app.say(`The AI did not answer: ${e.message}`, "bad"); } app.refreshStatus(); };
   return (
     <Card padding={5}><VStack gap={4}>
-      <VStack gap={1}><Heading level={2}>AI</Heading><Text color="secondary">The AI picks the moments worth clipping and writes titles and captions. Add a key from the service you use. Rather use Codex or Claude Code, with no key? <a className="inline-link" href="/settings/assistants" onClick={e => { e.preventDefault(); app.go("settings", "assistants"); }}>connect them instead</a>.</Text></VStack>
-      <HStack gap={2} align="center">{k.ready ? <Badge variant="success" label="Ready" /> : <Badge variant="warning" label="Not set up" />}<Text color="secondary" size="sm">{k.ready ? `${k.label} · ${k.models[0] || ""}` : "Choose a service, paste your key and press Save and test."}</Text></HStack>
-      {k.saved.length > 0 && <SavedKeys info={k} onChange={setK} onEdit={setForm} />}
-      {form ? <AiKeyForm key={form.id || "new"} info={k} entry={form.id ? form : undefined} onDone={load} onCancel={k.saved.length ? () => setForm(null) : undefined} />
-        : <HStack gap={2}><Button label="Add another key" onClick={() => setForm({})} />{k.ready && <Button label="Test again" clickAction={test} />}</HStack>}
+      <VStack gap={1}><Heading level={2}>AI</Heading><Text color="secondary">The AI picks the moments worth clipping and writes titles and captions. Use Claude Code or Codex if you have them on this computer (no key needed), or add a key from another service. What is said in your videos is sent to the one you choose.</Text></VStack>
+      <HStack gap={2} align="center">{k.ready ? <Badge variant="success" label="Ready" /> : <Badge variant="warning" label="Not set up" />}<Text color="secondary" size="sm">{k.ready ? `${k.label} · ${k.programs.find((p: any) => p.id === k.active)?.models.find((m: any) => m.id === k.models[0])?.name || k.models[0] || ""}` : k.programs.length ? "Press Use this, or add a key." : "Choose a service, paste your key and press Save and test."}</Text></HStack>
+      {(k.saved.length > 0 || k.programs.length > 0) && <SavedKeys info={k} onChange={setK} onEdit={setForm} />}
+      {form ? <AiKeyForm key={form.id || "new"} info={k} entry={form.id ? form : undefined} onDone={load} onCancel={k.saved.length || k.programs.length ? () => setForm(null) : undefined} />
+        : <HStack gap={2}><Button label={k.saved.length ? "Add another key" : "Add an AI key"} onClick={() => setForm({})} />{k.ready && <Button label="Test again" clickAction={test} />}</HStack>}
     </VStack></Card>
   );
 }

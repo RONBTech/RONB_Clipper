@@ -98,6 +98,7 @@ class AISettingsInput(BaseModel):
 
 class AIUseInput(BaseModel):
     id: str
+    model: str = ""
 
 
 class AIModelsInput(BaseModel):
@@ -497,7 +498,15 @@ class AISavedView(BaseModel):
     key_hint: str = ""
 
 
+class AIProgramView(BaseModel):
+    id: str
+    name: str = ""
+    model: str = ""
+    models: list[dict[str, str]] = Field(default_factory=list)
+
+
 class AISettingsView(BaseModel):
+    programs: list[AIProgramView] = Field(default_factory=list)
     saved: list[AISavedView] = Field(default_factory=list)
     active: str = ""
     provider: str = ""

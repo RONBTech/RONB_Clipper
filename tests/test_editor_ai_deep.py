@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from studio import ai, db, editor, editor_ai, jobs, render, server  # noqa: E402
+from studio import ai, db, editor, editor_ai, jobs, programs, render, server  # noqa: E402
 
 db.init()
 render.install_fonts()
@@ -261,8 +261,8 @@ check("a file removed while it is drawn leaves nothing", c.delete(f"/api/editor/
 check("...not even its pictures", list((folder / "assets").glob(f"{other}*")), [])
 
 # ---- who can be asked
-real_find, real_codex = editor_ai.mcp._find_claude, editor_ai._codex
-editor_ai.mcp._find_claude, editor_ai._codex = (lambda: "/x/claude"), (lambda: "/x/codex")
+real_find, real_codex = programs.find_claude, programs.find_codex
+programs.find_claude, programs.find_codex = (lambda: "/x/claude"), (lambda: "/x/codex")
 ai.save("openai", ["m-1", "m-2"], "", "sk-secret-secret-1", "Mine")
 listed = c.get("/api/editor-ai").json()["providers"]
 check("Claude Code, Codex and saved keys are offered", [p["id"] for p in listed][:2] + [listed[2]["id"][:4]], ["claude", "codex", "key:"])
@@ -276,21 +276,21 @@ def fake_run(command, **kw):
     ran.append((command, kw))
     if "--output-last-message" in command:
         Path(command[command.index("--output-last-message") + 1]).write_text("from codex", encoding="utf-8")
-    return subprocess.CompletedProcess(command, 0, "from claude", "")
+    return subprocess.CompletedProcess(command, 0, json.dumps({"type": "result", "result": "from claude"}), "")
 
 
-real_run, editor_ai.subprocess.run = subprocess.run, fake_run
+real_run, programs.subprocess.run = subprocess.run, fake_run
 try:
     said = [editor_ai._ask("claude", "opus", "hello"), editor_ai._ask("codex", "", "hello")]
 finally:
-    editor_ai.subprocess.run = real_run
+    programs.subprocess.run = real_run
 check("both programs answer", said, ["from claude", "from codex"])
 claude, codex = ran[0][0], ran[1][0]
 check("Claude Code gets the model, and no tools", (claude[claude.index("--model") + 1], claude[claude.index("--tools") + 1]), ("opus", ""))
 check("...none of the person's connections either", "--strict-mcp-config" in claude)
 check("Codex may only read", codex[codex.index("--sandbox") + 1], "read-only")
-check("the question goes in quietly, not on the command line", all("hello" not in x[0] and x[1]["input"] == "hello" for x in ran))
-editor_ai.mcp._find_claude, editor_ai._codex = real_find, real_codex
+check("the question goes in quietly, not on the command line", all("hello" not in x[0] and x[1]["input"].endswith("hello") for x in ran))
+programs.find_claude, programs.find_codex = real_find, real_codex
 
 sent = []
 

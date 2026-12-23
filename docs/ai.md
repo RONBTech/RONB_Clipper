@@ -4,12 +4,27 @@ RONB Clips needs something to choose the best moments and write titles. There ar
 
 | | Costs | Good for |
 |---|---|---|
-| [Codex or Claude Code](#codex-and-claude-code) | Nothing extra, if you have a plan with them | Asking for clips in your own words |
+| [Codex or Claude Code](#codex-and-claude-code) | Nothing extra, if you have a plan with them | Clips made in the app with no key, and asking for clips in your own words |
 | [An online service](#an-online-service) (Gemini, OpenAI, Claude, Grok, Groq, OpenRouter) | Pay for what you use | Clips made by themselves, and live streams |
 | [An OpenAI-compatible service](#an-openai-compatible-service) | Depends on the service | Your company's server, LM Studio, vLLM and the like |
 | [Ollama](#ollama) | Free | Keeping everything on your own computer |
 
 You can use Codex or Claude Code next to any of the others.
+
+## Claude Code or Codex inside the app
+
+When you press **Make clips**, one AI chooses the moments and writes the titles. That can be Claude Code or Codex, with no
+key: RONB Clips starts the program on this computer and it uses the plan you are signed in to.
+
+- **No AI key saved?** Connect Claude Code or Codex ([below](#connecting)) and it is used by itself.
+- **You also have keys?** The one you chose stays in use. Open **Settings, AI** and press **Use this** next to Claude Code or
+  Codex to switch, and choose its model there. Sonnet is the usual one for Claude Code: quick, and easy on your plan's limits.
+- **Stop using** ends it. With no key either, clips are then picked by loudness.
+- It is used for everything a key is: videos, live streams, titles, captions and Show Potential Clips. A long live stream asks
+  often, so it uses more of your plan.
+- What is said in the video is sent to Anthropic (Claude Code) or OpenAI (Codex). The program gets no tools and can't change
+  anything on your computer.
+- The **AI usage** page counts Claude Code's tokens. Codex doesn't report its own, so its calls show 0.
 
 ## An online service
 
@@ -38,8 +53,8 @@ RONBCLIPS_AI_KEY=your-key-here
 | A model on your own machine, no key ([how](#ollama)) | `ollama` | https://ollama.com |
 | Any OpenAI-compatible address: also set `RONBCLIPS_AI_BASE_URL` ([how](#an-openai-compatible-service)) | `custom` | |
 
-> **Codex or Claude Code** can do the thinking instead, with no key at all: you ask for clips there, and they get made
-> here. Turn it on under **Settings, Codex & Claude Code**. See [Codex and Claude Code](#codex-and-claude-code).
+> **Codex or Claude Code** can do the thinking instead, with no key at all: for the clips you make in the app, and for
+> clips you ask for there. Turn it on under **Settings, Codex & Claude Code**. See [Codex and Claude Code](#codex-and-claude-code).
 
 - `RONBCLIPS_AI_MODELS` is the model id exactly as the service names it. Model names change often, so check the
   service's current list. Several ids separated by commas are tried in order, which gives you a fallback.
@@ -55,7 +70,7 @@ Under **Settings, AI** every key you save is kept: one for Gemini, one for Groq,
 **Use this** switches to another at once, and **Edit** or **Remove** change the list. They are stored in `ai.json` in the
 data folder, readable only by you, and never sent back to the page (only the last four characters, to tell them apart).
 
-**Show Potential Clips** in the manual editor needs one of these keys. It writes down what is said in your video on this
+**Show Potential Clips** in the manual editor needs one of these keys, or Claude Code or Codex. It writes down what is said in your video on this
 computer, sends the words (not the video) to the AI, and lists the moments it suggests.
 
 ## Codex and Claude Code

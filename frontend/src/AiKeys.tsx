@@ -57,7 +57,8 @@ export function AiKeyForm({info, entry, onDone, onCancel}: {info: any; entry?: a
   );
 }
 
-/* Every saved key, with one click to switch to another. */
+/* Everyone who can be the AI: Claude Code and Codex on this computer (no key, their own plan), then every saved key,
+   with one click to switch to another. */
 export function SavedKeys({info, onChange, onEdit}: {info: any; onChange: (next: any) => void; onEdit?: (entry: any) => void}) {
   const app = useApp();
   const act = async (run: () => Promise<any>) => {
@@ -65,6 +66,19 @@ export function SavedKeys({info, onChange, onEdit}: {info: any; onChange: (next:
   };
   return (
     <VStack gap={2}>
+      {(info.programs || []).map((p: any) => (
+        <div key={p.id} className={`key-row ${p.id === info.active ? "on" : ""}`}>
+          <VStack gap={0}><Text weight="semibold">{p.name}</Text><Text size="sm" color="secondary">No key needed: it uses the plan you are signed in to</Text></VStack>
+          <span className="grow" />
+          {p.models.length > 1 && <Selector label={`${p.name} model`} isLabelHidden size="sm" value={p.model} options={p.models.map((m: any) => ({value: m.id, label: m.name}))} changeAction={(v: string) => act(() => send("/api/ai/use", {id: p.id, model: v}))} />}
+          {p.id === info.active ? <Badge variant="success" label="In use" />
+            : <Button label="Use this" size="sm" clickAction={() => act(() => send("/api/ai/use", {id: p.id, model: p.model}))} />}
+          {onEdit && p.id === info.active && !info.saved.length && <Button label="Stop using" size="sm" variant="ghost" clickAction={async () => {
+            if (!await app.confirm(`Stop using ${p.name}?`, "Without an AI, clips are picked by loudness and get no titles.", "Stop using", true)) return;
+            await act(() => send(`/api/ai/${p.id}`, {}, "DELETE"));
+          }} />}
+        </div>
+      ))}
       {info.saved.map((e: any) => (
         <div key={e.id} className={`key-row ${e.id === info.active ? "on" : ""}`}>
           <VStack gap={0}><Text weight="semibold">{e.name}</Text><Text size="sm" color="secondary">{e.label} · {e.models[0]}{e.key_hint ? ` · key ending ${e.key_hint}` : ""}</Text></VStack>
