@@ -3,8 +3,10 @@
 import multiprocessing
 import os
 import signal
+import stat
 import sys
 import threading
+import time
 
 
 def _fix_packed_surroundings():
@@ -30,19 +32,72 @@ def _fix_packed_surroundings():
                 pass
 
 
+def _take_the_line() -> int:
+    """The line to the app comes in as this program's normal input. Move it to a place of its own, and put nothing in
+    its stead: ffmpeg and the other programs started from here would otherwise be handed the line too."""
+    line = os.dup(0)
+    nothing = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+    if sys.platform == "win32":  # a program without a window has to tell Windows about it as well
+        import ctypes
+        import msvcrt
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.SetStdHandle.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        kernel.SetStdHandle(0xFFFFFFF6, msvcrt.get_osfhandle(0))  # 0xFFFFFFF6: "standard input"
+    return line
+
+
+def _something_to_read(line: int) -> bool:
+    """Windows only: has anything come in on the line? An error (OSError) when it was cut.
+
+    Never wait on the line with a plain read there. Windows lets only one thing at a time be done with it, and even
+    asking what kind of thing it is has to wait for that read to end. Libraries ask exactly that while they load, so
+    RONB Clips would hang at its start until the window is closed."""
+    import ctypes
+    import msvcrt
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    nowhere, number = ctypes.c_void_p, ctypes.c_uint32
+    kernel.PeekNamedPipe.argtypes = [nowhere, nowhere, number, nowhere, ctypes.POINTER(number), nowhere]
+    waiting = number(0)
+    if not kernel.PeekNamedPipe(msvcrt.get_osfhandle(line), None, 0, None, ctypes.byref(waiting), None):
+        raise OSError("the line was cut")
+    return waiting.value > 0
+
+
+def _read(line: int) -> bytes:
+    if sys.platform == "win32":
+        while not _something_to_read(line):
+            time.sleep(0.2)
+    return os.read(line, 64)
+
+
 def _close_with_the_app():
     """Stops the server when the desktop app goes away, even if it crashed: the app holds one end of a line to this
     program and says "desktop" on it; when the line is cut, the app is gone."""
+    try:
+        if not stat.S_ISFIFO(os.fstat(0).st_mode):
+            return  # started by hand, without a line to an app
+        line = _take_the_line()
+    except OSError:
+        return
 
     def watch():
         try:
-            if not os.read(0, 64).startswith(b"desktop"):
+            if not _read(line).startswith(b"desktop"):
                 return
-            while os.read(0, 64):
+            while _read(line):
                 pass
         except OSError:
-            return
-        signal.raise_signal(signal.SIGINT)
+            pass  # cut
+        stops = signal.getsignal(signal.SIGINT)
+        if stops is signal.default_int_handler or not callable(stops):
+            # Still starting: nothing to finish, and Windows would show an error window for the interruption. (Not
+            # callable: whoever started the app has this signal ignored, so raising it would do nothing at all.)
+            os._exit(0)
+        signal.raise_signal(signal.SIGINT)  # running: the server finishes what it is doing and closes
 
     threading.Thread(target=watch, daemon=True).start()
 
@@ -70,12 +125,14 @@ if __name__ == "__main__":
         print("Speech engines and the face finder load:", ctranslate2.__version__, sherpa_onnx.__version__)
         sys.exit(0)
     if "--check-editor" in sys.argv:  # used by the build: did the editor's own parts get packed, and can it draw?
-        from studio import editor, editor_ai, editor_commands, shapes
+        from studio import editor, editor_ai, editor_commands, native, shapes
 
         ready = [{"do": "add_shape", "shape": name} for name in shapes.KINDS if name != "drawing"]
         timeline = editor_commands.run(editor.empty_timeline(), [], ready + [{"do": "add_text", "text": "Hello"}])
         if not shapes.picture(timeline["shapes"], 1, 540, 960)[..., 3].any() or not editor_ai.GUIDE:
             sys.exit("The editor's shapes could not be drawn.")
+        if getattr(sys, "frozen", False) and not native.paint:
+            sys.exit("The parts written in C were not packed.")
         print("The editor's shapes are packed and draw:", len(timeline["shapes"]))
         sys.exit(0)
     if os.environ.get("RONBCLIPS_DESKTOP_TOKEN"):

@@ -2,6 +2,19 @@
 
 Changes are recorded here for each release. Version entries follow Semantic Versioning. RONB Clips 1.0.0 is the first release.
 
+## 1.1.4 - 2027-01-01
+
+### Changed
+
+- **Exporting moving shapes is about three times faster and takes less memory.** The slowest part of drawing them is now written in C. The picture is exactly the same. Shapes that stand still were already quick.
+
+### Fixed
+
+- **RONB Clips never finished loading on Windows.** The window kept spinning, and closing it showed an error.
+- **"Unhandled exception in script" on Windows.** Closing RONB Clips while it was still starting showed this error window. It now closes quietly.
+- **A window that cannot open on Windows** is explained, with what to install. Before, the same error window was all you saw.
+- **Closing RONB Clips while it loads** always stops its background part too, also when a script started it.
+
 ## 1.1.3 - 2026-12-23
 
 ### Fixed

@@ -68,6 +68,8 @@ jobs:
         run: python scripts/check_env_example.py
       - name: Security audit
         run: python scripts/security_audit.py --strict
+      - name: Build the parts written in C
+        run: python scripts/build_native.py
       - name: Run tests (SQLite, with coverage)
         run: python tests/run.py
         env:

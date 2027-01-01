@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import native
 from .media import NO_WINDOW
 
 READY = json.loads((Path(__file__).parent / "shapes.json").read_text(encoding="utf-8"))
@@ -247,7 +248,8 @@ def place(item: dict, at: float, everyone: dict, width: int, height: int) -> dic
 
 
 class Canvas:
-    """One see-through picture (colours already multiplied by how solid they are)."""
+    """One see-through picture (colours already multiplied by how solid they are). The sums for every pixel are done in C
+    (native/paint.c) where that was built, and else here: the same sums, so change them together."""
 
     def __init__(self, width: int, height: int):
         self.width, self.height = width, height
@@ -260,15 +262,23 @@ class Canvas:
         x1, y1 = min(left + mask.shape[1], self.width), min(top + mask.shape[0], self.height)
         if x1 <= x0 or y1 <= y0 or solid <= 0:
             return
+        self.touched.append((y0, y1, x0, x1))
+        if native.paint:
+            mask = np.ascontiguousarray(mask, np.uint8)
+            canvas, through = self.pixels.ctypes.data, mask.ctypes.data
+            native.paint.paint_lay(canvas, self.width, through, mask.shape[1], x0, y0, x1, y1, left, top, solid / 255, *colour)
+            return
         a = mask[y0 - top : y1 - top, x0 - left : x1 - left, None].astype(np.float32) * (solid / 255)
         part = self.pixels[y0:y1, x0:x1]
         part *= 1 - a
         part += a * np.array([*colour, 255], np.float32)
-        self.touched.append((y0, y1, x0, x1))
 
     def rgba(self) -> np.ndarray:
         out = np.zeros(self.pixels.shape, np.uint8)
         for y0, y1, x0, x1 in self.touched:
+            if native.paint:
+                native.paint.paint_rgba(self.pixels.ctypes.data, out.ctypes.data, self.width, x0, y0, x1, y1)
+                continue
             part = self.pixels[y0:y1, x0:x1]
             solid = part[..., 3:]
             out[y0:y1, x0:x1, :3] = np.clip(part[..., :3] * (255 / np.maximum(solid, 1)) + 0.5, 0, 255)
@@ -434,17 +444,18 @@ def film(shapes: list, start: float, end: float, width: int, height: int, fps: i
     ffmpeg = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
     assert ffmpeg.stdin and ffmpeg.stderr
     try:
-        with ThreadPoolExecutor(max(1, min(threads, 6))) as pool:
-            step = 24  # so many pictures in memory at once
-            last: tuple = ((), b"\0" * (width * height * 4))  # the pose and picture before this one
+        hands = max(1, min(threads, 6))
+        with ThreadPoolExecutor(hands) as pool:
+            step = min(24, max(hands, 100_000_000 // (width * height * 4)))  # so many pictures in memory at once: about 100 MB of them
+            last: tuple = ((), np.zeros((height, width, 4), np.uint8))  # the pose and picture before this one
             for first in range(0, count, step):
                 moments = [start + (n + 0.001) / fps for n in range(first, min(count, first + step))]
                 poses = [pose(shapes, at, width, height) for at in moments]
                 new = {p: at for p, at in zip(poses, moments, strict=True) if p != last[0]}
-                drawn = dict(zip(new, pool.map(lambda at: picture(shapes, at, width, height).tobytes(), new.values()), strict=True))
+                drawn = dict(zip(new, pool.map(lambda at: picture(shapes, at, width, height), new.values()), strict=True))
                 drawn[last[0]] = last[1]
                 for p in poses:
-                    ffmpeg.stdin.write(drawn[p])
+                    ffmpeg.stdin.write(drawn[p].data)
                 last = (poses[-1], drawn[poses[-1]])
         ffmpeg.stdin.close()
         said = ffmpeg.stderr.read().decode("utf-8", "replace")

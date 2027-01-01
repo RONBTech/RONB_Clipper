@@ -90,6 +90,11 @@ jobs:
       - name: Check the packed server has the editor's shapes and can draw them
         shell: bash
         run: desktop/build/server/ronbclips-server --check-editor
+      - name: Check the packed server starts the way the app starts it, and closes quietly with the app
+        shell: bash
+        run: |
+          python tests/test_desktop_entry.py
+          python tests/test_desktop_entry.py desktop/build/server/ronbclips-server
       - name: Get the speech model to put inside the app (about 110 MB)
         shell: bash
         env:
@@ -110,6 +115,9 @@ jobs:
         run: |
           filters=$(desktop/build/ffmpeg/ffmpeg -hide_banner -filters)
           grep -qE " ass +V->V" <<< "$filters"
+      - name: Check the parts written in C draw the same picture as the Python
+        shell: bash
+        run: PATH="$PWD/desktop/build/ffmpeg:$PATH" python tests/test_native.py
       - name: Keep the installers
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

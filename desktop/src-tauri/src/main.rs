@@ -454,6 +454,29 @@ fn fail(app: &AppHandle, text: &str) {
     app.exit(1);
 }
 
+/// The window could not be made at all, so nothing of ours can show a message: Windows itself is asked to.
+fn no_window(why: &str) {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn MessageBoxW(owner: *mut std::ffi::c_void, text: *const u16, title: *const u16, kind: u32) -> i32;
+        }
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let text = wide(&format!(
+            "RONB Clips could not open its window.\n\nIt needs Microsoft Edge WebView2, which is part of Windows 11. \
+             Install or repair \"Microsoft Edge WebView2 Runtime\" from Microsoft's website, then open RONB Clips again.\n\n\
+             Reason: {why}"
+        ));
+        let title = wide("RONB Clips");
+        unsafe {
+            MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), 0x10); // 0x10: the error picture
+        }
+    }
+    #[cfg(not(windows))]
+    eprintln!("RONB Clips could not open its window: {why}");
+}
+
 /// The page that hands this window its secret and then shows RONB Clips.
 fn front_door(server: &Server) -> Url {
     format!("http://127.0.0.1:{}/desktop/open?key={}", server.port, server.token).parse().expect("a plain address")
@@ -560,9 +583,13 @@ fn main() {
                 updates,
                 appimage,
             });
+            // The window comes first: without one the server would start for nobody and be cut off half way.
+            if let Err(e) = open_window(app.handle(), WebviewUrl::App("index.html".into())) {
+                no_window(&e.to_string());
+                std::process::exit(1);
+            }
             let handle = app.handle().clone();
             std::thread::spawn(move || run(handle));
-            open_window(app.handle(), WebviewUrl::App("index.html".into()))?;
             Ok(())
         })
         .build(tauri::generate_context!())

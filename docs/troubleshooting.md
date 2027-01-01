@@ -15,6 +15,12 @@ Start with the message RONB Clips shows, and its log. The app writes the log to 
 
 Keep the checkout path short, such as `C:\ronbclips`. Windows and some native speech libraries cannot load files through very long paths. Install the model ahead of time with `python -m studio.fetch_model`; first startup normally downloads it automatically. A CUDA ASR setup must use a model and runtime compatible with its installed NVIDIA drivers.
 
+## On Windows it keeps spinning, or shows "Unhandled exception in script"
+
+Versions up to 1.1.3 can get stuck while loading on Windows. Closing the window then shows an error that ends in `KeyboardInterrupt`.
+Install the newest version from the Releases page over the old one; your videos and settings stay. If RONB Clips says that its
+window could not be opened, install or repair "Microsoft Edge WebView2 Runtime" from Microsoft's website.
+
 ## A video does not download or process
 
 - Confirm the link is from an allowed site and that the source video is available to your machine.

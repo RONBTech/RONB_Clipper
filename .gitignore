@@ -37,6 +37,11 @@ dist/
 build/
 *.egg-info/
 
+# ---- built from studio/native/*.c by scripts/build_native.py
+studio/native/*.so
+studio/native/*.dll
+studio/native/*.dylib
+
 # ---- evaluation cases made from your own videos stay on this computer
 evals/clips/private/
 

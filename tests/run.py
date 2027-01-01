@@ -138,6 +138,8 @@ def main() -> int:
             ("clip and video deletion", ["tests/test_delete.py"]),
             ("deleting what is still being made", ["tests/test_delete_working.py"]),
             ("computers with little memory", ["tests/test_memory.py"]),
+            ("the desktop app is closed while it starts", ["tests/test_desktop_entry.py"]),
+            ("the parts written in C", ["tests/test_native.py"]),
             ("every API route answers", ["tests/test_routes.py"]),
             ("AI services", ["tests/test_ai.py"]),
             ("AI retry delays and fallbacks", ["tests/test_retry.py"]),

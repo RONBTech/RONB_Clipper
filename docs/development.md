@@ -44,6 +44,13 @@ cd ~/ronbclips
 pip install -r requirements.txt
 ```
 
+If you have a C compiler (gcc or clang), this makes exporting moving shapes about three times faster. Without it everything
+still works:
+
+```bash
+python scripts/build_native.py
+```
+
 Start it:
 
 ```bash

@@ -97,7 +97,7 @@ note, swaps the file in and restarts. Only a file named `ronbclips-update-*` ins
 
 ## Building it yourself
 
-You need Python 3.11+, Node.js 20+, [Rust](https://rustup.rs) and, for the Mac app, a Mac (Mac apps cannot be built on
+You need Python 3.11+, Node.js 20+, [Rust](https://rustup.rs), a C compiler (gcc or clang) and, for the Mac app, a Mac (Mac apps cannot be built on
 Windows). On Linux also `sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xdg-utils file gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav`.
 
 ```bash
