@@ -13,18 +13,18 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from studio import native  # noqa: E402
+NAME = "paint" + {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")  # as in studio/native/__init__.py
+# Tried in a program of its own: Windows does not let a library be replaced while this one still has it open.
+TRY = "import sys, pathlib; from studio import native; sys.exit(native.load(pathlib.Path(sys.argv[1])) is None)"
 
 
 def build(folder: Path) -> Path:
     compiler = os.environ.get("CC") or next((x for x in ("gcc", "clang", "cc") if shutil.which(x)), None)
     if not compiler:
         raise SystemExit("No C compiler was found (gcc, clang or cc).")
-    target = folder / native.NAME
+    target = folder / NAME
     # Another name first: writing over a library that a running RONB Clips has open would crash it.
-    fresh = folder / f"new-{os.getpid()}-{native.NAME}"
+    fresh = folder / f"new-{os.getpid()}-{NAME}"
     # No tricks that depend on the processor of the computer it is built on, and none that round differently: it has to
     # run on everybody's computer and give the same picture as the Python.
     command = [compiler, "-O3", "-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off", "-fvisibility=hidden", "-shared"]
@@ -33,17 +33,11 @@ def build(folder: Path) -> Path:
         command += ["-mmacosx-version-min=11.0"]
     try:
         subprocess.run([*command, "-o", str(fresh), str(ROOT / "studio" / "native" / "paint.c")], check=True)
-        if native.load(fresh) is None:
+        if subprocess.run([sys.executable, "-c", TRY, str(fresh.resolve())], cwd=ROOT).returncode:
             raise SystemExit("The C parts were built, but this Python can't load them.")
-        if sys.platform != "win32":
-            os.replace(fresh, target)
-        else:  # Windows keeps a loaded library locked, so the one just tried can't be renamed
-            shutil.copyfile(fresh, target)
+        os.replace(fresh, target)
     finally:
-        try:
-            fresh.unlink(missing_ok=True)
-        except OSError:
-            pass  # Windows: still loaded; see above
+        fresh.unlink(missing_ok=True)
     return target
 
 
